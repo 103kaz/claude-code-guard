@@ -58,6 +58,13 @@ for key in $keys; do
       if [ $? = 0 ]; then got='[]'; else got='set'; fi
       same "$key" "$got" "$decl"
       ;;
+    pre_push_review)
+      # With the option unset the hook blocks the first push of a commit (exit 2); off, it lets it through
+      mkdir -p "$tmp/pp" && git -C "$tmp/pp" init -q && git -C "$tmp/pp" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+      jq -nc --arg d "$tmp/pp" '{cwd:$d,tool_input:{command:"git push origin x"}}' | env -u CLAUDE_PLUGIN_OPTION_PRE_PUSH_REVIEW CLAUDE_PLUGIN_DATA="$tmp/ppdata" bash "$ROOT/scripts/pre-push-review.sh" >/dev/null 2>&1
+      if [ $? = 2 ]; then got=true; else got=false; fi
+      same "$key" "$got" "$decl"
+      ;;
     verify_missing_notice)
       # tests/test-verify.sh runs the hook with the variable unset and expects the notice, which is the default true
       same "$key" "true" "$decl"

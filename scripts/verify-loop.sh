@@ -4,6 +4,9 @@
 #   verify-loop.sh mark   UserPromptSubmit: record the working tree state at the start of the turn and reset the failure count
 #   verify-loop.sh        Stop: when the tree changed since the start of the turn, run the project's .claude/verify.sh.
 #                         On failure, exit 2 with the output on stderr so Claude fixes it
+#   verify-loop.sh run    Not a hook: Claude (the review loop) runs it from a Bash call. Runs .claude/verify.sh now, without the change
+#                         check and without reading stdin, only while the user approved its content. Exit 0 passed, 1 failed (output
+#                         shown), 3 not run (missing or not approved, with the reason on stderr)
 #
 # - "Changed" compares a fingerprint of HEAD, tracked diffs and untracked files. Commits made in the turn count;
 #   changes that were already there (not made by Claude) do not. Without a mark, run when the tree has changes.
@@ -24,10 +27,14 @@ TIMEOUT_SEC=$((10#$TIMEOUT_SEC))
 [ "$TIMEOUT_SEC" -ge 1 ] || TIMEOUT_SEC=600
 mode="${1:-stop}"
 
-input="$(cat)"
+if [ "$mode" = run ]; then input=""; else input="$(cat)"; fi
 session="$(jq -r '.session_id // "nosession"' <<<"$input" 2>/dev/null || echo nosession)"
 root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-cd "$root" || exit 0
+if [ "$mode" = run ]; then
+  cd "$root" || { echo "code-guard: cannot enter the project directory $root; verification did not run." >&2; exit 3; }
+else
+  cd "$root" || exit 0
+fi
 
 state_dir="${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}/code-guard}/verify"
 mkdir -p "$state_dir" 2>/dev/null || state_dir="${TMPDIR:-/tmp}/code-guard-verify" && mkdir -p "$state_dir"
@@ -80,7 +87,10 @@ verify="$root/.claude/verify.sh"
 # (scripts/trust-verify.sh). Otherwise skip it and tell the user how to approve, once per session
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/verify-trust.sh
-. "$script_dir/lib/verify-trust.sh" || exit 0
+if ! . "$script_dir/lib/verify-trust.sh"; then
+  [ "$mode" = run ] && echo "code-guard: cannot load lib/verify-trust.sh; verification did not run." >&2 && exit 3
+  exit 0
+fi
 
 # tell_not_approved: the notice that .claude/verify.sh was not run. Said once per session for the same content; a different
 # content (an edit, a pull) is said again, so a skipped check is not mistaken for a pass
@@ -105,6 +115,40 @@ missing_notice_off() {
   esac
   return 1
 }
+
+# Run even when the execute bit is missing. Time out (perl alarm; timeout is missing on macOS) so a hung check cannot block the turn forever
+run_verify() {
+  # verify.sh runs in its own process group. On time-out the group gets TERM, then KILL after 2 seconds, so a child that
+  # ignores TERM or a background process cannot keep the output pipe open. A leftover background process is killed on exit too
+  perl -e 'my $pid = fork(); if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 2); kill "KILL", -$pid;
+      print "\ncode-guard: verify.sh was cut off after $ENV{CG_TIMEOUT} seconds.\n"; exit 124 };
+    alarm $ENV{CG_TIMEOUT}; waitpid($pid, 0); my $st = $?; alarm 0; kill "KILL", -$pid;
+    exit($st & 127 ? 128 + ($st & 127) : $st >> 8)' bash "$verify" 2>&1
+}
+# run: see the header. The user's approval is still needed, so running it here does not skip it
+if [ "$mode" = run ]; then
+  if [ ! -f "$verify" ]; then
+    echo "code-guard: .claude/verify.sh is missing, so nothing was verified. Create it with /code-guard:setup-verify." >&2
+    exit 3
+  fi
+  if ! verify_trusted "$root" "$verify"; then
+    if [ -L "$verify" ]; then
+      echo "code-guard: .claude/verify.sh was not run: it is a symlink, which is never approved. It must be a regular file." >&2
+    elif ! command -v perl >/dev/null 2>&1; then
+      echo "code-guard: .claude/verify.sh was not run: perl is needed to check its approval and was not found." >&2
+    else
+      echo "code-guard: .claude/verify.sh was not run because its content has not been approved. The user approves it in a terminal: bash \"$script_dir/trust-verify.sh\" \"$root\"" >&2
+    fi
+    exit 3
+  fi
+  out="$(CG_TIMEOUT="$TIMEOUT_SEC" run_verify)"
+  rc=$?
+  if [ "$rc" = 0 ]; then echo "code-guard: .claude/verify.sh passed."; exit 0; fi
+  echo "code-guard: .claude/verify.sh failed (exit $rc). Output (last 80 lines, at most 6000 bytes):"
+  tail -n 80 <<<"$out" | tail -c 6000
+  exit 1
+fi
 
 # SessionStart: tell the user at once, before any work, when nothing will be verified in this git project (no
 # .claude/verify.sh, or one that is not approved). Without this the user hears of it only after files changed, so a
@@ -162,16 +206,6 @@ if ! verify_trusted "$root" "$verify"; then
   exit 0
 fi
 
-# Run even when the execute bit is missing. Time out (perl alarm; timeout is missing on macOS) so a hung check cannot block the turn forever
-run_verify() {
-  # verify.sh runs in its own process group. On time-out the group gets TERM, then KILL after 2 seconds, so a child that
-  # ignores TERM or a background process cannot keep the output pipe open. A leftover background process is killed on exit too
-  perl -e 'my $pid = fork(); if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
-    $SIG{ALRM} = sub { kill "TERM", -$pid; select(undef, undef, undef, 2); kill "KILL", -$pid;
-      print "\ncode-guard: verify.sh was cut off after $ENV{CG_TIMEOUT} seconds.\n"; exit 124 };
-    alarm $ENV{CG_TIMEOUT}; waitpid($pid, 0); my $st = $?; alarm 0; kill "KILL", -$pid;
-    exit($st & 127 ? 128 + ($st & 127) : $st >> 8)' bash "$verify" 2>&1
-}
 out="$(CG_TIMEOUT="$TIMEOUT_SEC" run_verify)"
 rc=$?
 

@@ -1,6 +1,6 @@
 # code-guard 仕様 (v1)
 
-Claude Code のプラグイン `code-guard` の仕様。Claude Code にハーネスを組み込む。ハーネスは、Claude Code が実行しようとする危ない操作をフックで止める仕組み。ループは、ファイルを変えたまま応答を終えようとしたらプロジェクトの検証を走らせる検証ループ。差分のレビューを回す `review-loop` と文書と実装の照合 `doc-code-consistency` は、0.3.0 で削除した。
+Claude Code のプラグイン `code-guard` の仕様。Claude Code にハーネスを組み込む。ハーネスは、Claude Code が実行しようとする危ない操作をフックで止める仕組み。ループは、ファイルを変えたまま応答を終えようとしたらプロジェクトの検証を走らせる検証ループ。差分のレビューを回す `review-loop` と文書と実装の照合 `doc-code-consistency`、各コミットの最初の push の前にレビューを求めるフックは、0.3.0 で別プラグイン code-loops に分けたが、0.8.0 でここに戻した (code-loops は閉じた)。
 
 ## 決まっていること
 
@@ -8,7 +8,7 @@ Claude Code のプラグイン `code-guard` の仕様。Claude Code にハーネ
 |---|---|
 | リポジトリ | `103kaz/claude-code-guard` |
 | プラグイン名 | `code-guard` (`claude-` で始まる名前は予約されていて使えない) |
-| v1 の範囲 | ガードと検証ループ。補助のスキルとして、`setup-verify` (検証ループの雛形)。`review-loop` と `doc-code-consistency` は 0.3.0 で削除した |
+| v1 の範囲 | ガードと検証ループ。補助のスキルとして、`setup-verify` (検証ループの雛形)、`review-loop`、`doc-code-consistency`。push の前のレビューの促し (`pre_push_review`) |
 | 中核のルール | 利用者は緩められない。設定で変えられるのは、守るブランチ、パックの有効・無効、検証ループのやり直しの回数など |
 | 言語 | Claude に返すメッセージは英語。README は英語と日本語 |
 | 依存 | bash 3.2 以上、jq、perl。macOS と Linux。Windows は対象外 |
@@ -27,16 +27,22 @@ claude-code-guard/
 │   ├── guard-file.sh       # PreToolUse(Read|Edit|Write|MultiEdit|NotebookEdit|Grep)
 │   ├── guard-mcp.sh        # PreToolUse(mcp__.*)
 │   ├── guard-chain.sh      # PreToolUse(Bash): sandbox の除外コマンドに連結したコマンドを止める
+│   ├── pre-push-review.sh  # PreToolUse(Bash): 各コミットの最初の push を止め、review-loop が走ったあとの再試行を通す (pre_push_review)。記録は ${CLAUDE_PLUGIN_DATA}/pre-push
 │   ├── guard-pr-title.sh   # PreToolUse(Bash): gh pr のタイトルが必須のプレフィックスで始まらないとき止める (pr_title_prefixes)
 │   ├── fmt-terraform.sh    # PostToolUse(Edit|Write): .tf を整形
-│   ├── verify-loop.sh      # SessionStart (start)、UserPromptSubmit (mark)、Stop
+│   ├── verify-loop.sh      # SessionStart (start)、UserPromptSubmit (mark)、Stop。`run` は hook ではなく review-loop が Bash から呼ぶ (承認済みのときだけ今すぐ実行、変更の有無を見ない)
 │   ├── trust-verify.sh     # 利用者が実行する: verify.sh の内容 (SHA-256) を承認する
 │   ├── check-enabled.sh    # 利用者の settings に登録する SessionStart: プロジェクトの settings が code-guard を外していれば警告する
 │   ├── check-deps.sh       # SessionStart: jq / perl が無いときだけ知らせる (止めない)
+│   ├── check-legacy.sh     # SessionStart: 旧 code-loops / code-workflow が有効なままなら知らせる (止めない)
 │   └── lib/                # 共通の関数 (判定結果の出力、設定の読み込み)
 ├── skills/
-│   └── setup-verify/
-│       └── SKILL.md        # /code-guard:setup-verify
+│   ├── setup-verify/
+│   │   └── SKILL.md        # /code-guard:setup-verify
+│   ├── review-loop/
+│   │   └── SKILL.md        # /code-guard:review-loop
+│   └── doc-code-consistency/
+│       └── SKILL.md        # /code-guard:doc-code-consistency
 ├── tests/
 │   ├── test-guard.sh
 │   ├── test-verify.sh
@@ -45,6 +51,8 @@ claude-code-guard/
 │   ├── test-chain.sh
 │   ├── test-pr-title.sh
 │   ├── test-defaults.sh
+│   ├── test-pre-push-review.sh
+│   ├── test-check-legacy.sh
 │   ├── manual-check-onfailure.sh
 │   └── manual-check-multiple.sh
 ├── docs/
@@ -261,7 +269,7 @@ README の先頭近くに書く。
 ## 対象外 (v1)
 
 - 運用ルール (PR の書き方、コミットメッセージ、文章の方針)
-- コードレビューのスキル (`adversarial-review`) と `/retro`、`/address-comments`。差分のレビューを回す `review-loop` と文書と実装の照合 `doc-code-consistency` は、0.3.0 で削除した
+- コードレビューのスキル (`adversarial-review`) と `/retro`、`/address-comments`
 - pre-push の gitleaks
 - サンドボックスの設定 (README の例だけ)
 - Windows
