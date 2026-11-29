@@ -56,5 +56,15 @@ run "$tmp/p2"; quiet "spoke although the project switched code-loops off"
 user '{not json'
 run "$tmp/none"; quiet "spoke on broken settings"
 
+# HOME unset (set -u must not end the hook with an error), and a relative CLAUDE_CONFIG_DIR is read from where the session started
+mkdir -p "$tmp/rel/cfgrel" "$tmp/rel/proj"
+printf '%s\n' '{"enabledPlugins":{"code-loops@claude-code-loops":true}}' >"$tmp/rel/cfgrel/settings.json"
+n=$((n + 1))
+OUT="$(cd "$tmp/rel" && env -u HOME -u CLAUDE_CONFIG_DIR CLAUDE_PROJECT_DIR="$tmp/rel/proj" bash "$hook" 2>"$tmp/err" </dev/null)"; RC=$?
+{ [ "$RC" = 0 ] && [ -z "$(cat "$tmp/err")" ] && [ -z "$OUT" ]; } || ng "HOME unset: rc=$RC out=$OUT err=$(cat "$tmp/err")"
+n=$((n + 1))
+OUT="$(cd "$tmp/rel" && env CLAUDE_CONFIG_DIR=cfgrel CLAUDE_PROJECT_DIR="$tmp/rel/proj" bash "$hook" 2>"$tmp/err" </dev/null)"; RC=$?
+{ [ "$RC" = 0 ] && grep -q 'code-loops@claude-code-loops' <<<"$OUT"; } || ng "a relative CLAUDE_CONFIG_DIR was not read (rc=$RC out=$OUT)"
+
 if [ "$fail" = 0 ]; then echo "all $n legacy check runs passed"; fi
 exit "$fail"

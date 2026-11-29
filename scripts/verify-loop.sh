@@ -126,7 +126,13 @@ if [ "$mode" = run ]; then
     exit 3
   fi
   if ! verify_trusted "$root" "$verify"; then
-    echo "code-guard: .claude/verify.sh was not run because its content has not been approved. The user approves it in a terminal: bash \"$script_dir/trust-verify.sh\" \"$root\"" >&2
+    if [ -L "$verify" ]; then
+      echo "code-guard: .claude/verify.sh was not run: it is a symlink, which is never approved. It must be a regular file." >&2
+    elif ! command -v perl >/dev/null 2>&1; then
+      echo "code-guard: .claude/verify.sh was not run: perl is needed to check its approval and was not found." >&2
+    else
+      echo "code-guard: .claude/verify.sh was not run because its content has not been approved. The user approves it in a terminal: bash \"$script_dir/trust-verify.sh\" \"$root\"" >&2
+    fi
     exit 3
   fi
   out="$(CG_TIMEOUT="$TIMEOUT_SEC" run_verify)"

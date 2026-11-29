@@ -370,6 +370,10 @@ cat "$tmp/run.out" "$tmp/run.err" | grep -q 'broken-check' || ng "run: a failing
 set_verify 'exit 0'
 sleep 3 | ( cd "$repo" && env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_DATA="$tmp/data" perl -e 'alarm 1; exec @ARGV' bash "$hook" run >/dev/null 2>&1 )
 [ "$?" != 142 ] || ng "run: waited for stdin"
+# A symlinked verify.sh is reported as that, not as "not approved"
+rm -f "$repo/.claude/verify.sh"; printf '#!/bin/bash\nexit 0\n' >"$tmp/target2.sh"; ln -s "$tmp/target2.sh" "$repo/.claude/verify.sh"
+run_mode_nostdin
+{ [ "$RUN_RC" = 3 ] && grep -q 'symlink' "$tmp/run.err"; } || ng "run: a symlinked verify.sh was not reported as a symlink (rc=$RUN_RC)"
 repo="$git_repo"
 
 if [ "$fail" = 0 ]; then echo "all $n verify loop checks passed"; fi

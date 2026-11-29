@@ -7,10 +7,13 @@
 set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
+# The user's settings directory, fixed before the cd below (a relative CLAUDE_CONFIG_DIR is relative to where Claude Code started)
+user_cfg="${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent-home}/.claude}/settings.json"
+case $user_cfg in /*) ;; *) user_cfg="$PWD/$user_cfg" ;; esac
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 
 merged='{}'
-for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" .claude/settings.json .claude/settings.local.json; do
+for f in "$user_cfg" .claude/settings.json .claude/settings.local.json; do
   [ -f "$f" ] || continue
   part=$(jq -c '(.enabledPlugins // {}) | if type == "object" then . else {} end' "$f" 2>/dev/null) || continue
   merged=$(jq -nc --argjson a "$merged" --argjson b "$part" '$a + $b' 2>/dev/null) || merged='{}'

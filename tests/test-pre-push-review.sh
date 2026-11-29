@@ -321,6 +321,9 @@ check 0 "$repo" $'cat <<A <<B\ngit push\nA\ngit push\nB'
 # A push after the heredoc is still judged (and an unterminated heredoc hides the rest, like the shell reads it)
 check 2 "$repo" $'cat <<EOF\ngit push\nEOF\ngit push origin h2'
 check 2 "$repo" $'echo a <<<x; git push origin h3'
+# A << inside quotes is not a heredoc: the push on the next line is still judged
+check 2 "$repo" $'git commit -m "mention <<EOF here"\ngit push origin h4'
+check 2 "$repo" $'echo \'<<EOF\'\ngit push origin h5'
 
 # The record lives under $CLAUDE_PLUGIN_DATA/pre-push; the 30-day cleanup must not touch the verify loop's records next to it.
 mkdir -p "$work/data/verify"

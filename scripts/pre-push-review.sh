@@ -98,13 +98,25 @@ case $command_line in
           next
         }
         print
-        rest = $0; off = 0
-        while (match(rest, /<<-?[ \t]*[\\\047"]*[A-Za-z_][A-Za-z0-9_]*/)) {
-          pos = off + RSTART; tok = substr(rest, RSTART, RLENGTH)
-          off += RSTART + RLENGTH - 1; rest = substr(rest, RSTART + RLENGTH)
-          if (pos > 1 && substr($0, pos - 1, 1) == "<") continue
-          n++; dash[n] = (substr(tok, 3, 1) == "-")
-          sub(/^<<-?[ \t]*[\\\047"]*/, "", tok); term[n] = tok
+        # Scan the line outside quotes (a `<<` inside a string is not a heredoc)
+        L = length($0); q = ""
+        for (i = 1; i <= L; i++) {
+          c = substr($0, i, 1)
+          if (q != "") { if (c == q) q = ""; continue }
+          if (c == "\\") { i++; continue }
+          if (c == "\047" || c == "\"") { q = c; continue }
+          if (c == "<" && substr($0, i, 2) == "<<") {
+            if (substr($0, i + 2, 1) == "<") { i += 2; continue }
+            rest = substr($0, i + 2)
+            if (match(rest, /^-?[ \t]*[\\\047"]*[A-Za-z_][A-Za-z0-9_]*/)) {
+              tok = substr(rest, RSTART, RLENGTH)
+              n++; dash[n] = (substr(tok, 1, 1) == "-")
+              sub(/^-?[ \t]*[\\\047"]*/, "", tok); term[n] = tok
+              i += 1 + RLENGTH
+              nx = substr($0, i + 1, 1)
+              if (nx == "\047" || nx == "\"") i++
+            } else i++
+          }
         }
       }')
     ;;
