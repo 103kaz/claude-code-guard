@@ -12,6 +12,7 @@
 # other work committed later counts too). After that a new commit, or a different
 # push of the same commit, asks again. Every push on the command line is judged,
 # not only the first.
+# The body of a heredoc is skipped (needs jq: without it the line breaks are lost and the body is read as commands).
 # It fails open: anything it cannot judge (unknown directory, no way to record
 # the attempt) lets the command run.
 # The userConfig option pre_push_review (default on) turns the hook off when it is
@@ -82,6 +83,32 @@ case $command_line in *push*) ;; *) exit 0 ;; esac
 
 # A backslash-newline continuation is one line.
 command_line=${command_line//$'\\\n'/ }
+
+# The body of a heredoc is text, not commands (a script or a note that mentions `git push`). Drop the lines from the one after
+# `<<WORD`, `<<-WORD`, `<<'WORD'` or `<<"WORD"` up to the line that is WORD (leading tabs ignored for `<<-`); several on one line
+# are read in order, and `<<<` is a here-string. An unterminated heredoc hides the rest, as the shell reads it.
+case $command_line in
+  *'<<'*)
+    command_line=$(printf '%s\n' "$command_line" | awk '
+      {
+        if (n > 0) {
+          t = $0
+          if (dash[1]) sub(/^\t+/, "", t)
+          if (t == term[1]) { for (i = 1; i < n; i++) { term[i] = term[i + 1]; dash[i] = dash[i + 1] } n-- }
+          next
+        }
+        print
+        rest = $0; off = 0
+        while (match(rest, /<<-?[ \t]*[\\\047"]*[A-Za-z_][A-Za-z0-9_]*/)) {
+          pos = off + RSTART; tok = substr(rest, RSTART, RLENGTH)
+          off += RSTART + RLENGTH - 1; rest = substr(rest, RSTART + RLENGTH)
+          if (pos > 1 && substr($0, pos - 1, 1) == "<") continue
+          n++; dash[n] = (substr(tok, 3, 1) == "-")
+          sub(/^<<-?[ \t]*[\\\047"]*/, "", tok); term[n] = tok
+        }
+      }')
+    ;;
+esac
 
 # Split the command line at ; & | and newlines that are outside quotes, one
 # segment per line, so each `git push` is judged with its own words and directory.

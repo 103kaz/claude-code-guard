@@ -30,10 +30,11 @@ claude-code-guard/
 │   ├── pre-push-review.sh  # PreToolUse(Bash): 各コミットの最初の push を止め、review-loop が走ったあとの再試行を通す (pre_push_review)。記録は ${CLAUDE_PLUGIN_DATA}/pre-push
 │   ├── guard-pr-title.sh   # PreToolUse(Bash): gh pr のタイトルが必須のプレフィックスで始まらないとき止める (pr_title_prefixes)
 │   ├── fmt-terraform.sh    # PostToolUse(Edit|Write): .tf を整形
-│   ├── verify-loop.sh      # SessionStart (start)、UserPromptSubmit (mark)、Stop
+│   ├── verify-loop.sh      # SessionStart (start)、UserPromptSubmit (mark)、Stop。`run` は hook ではなく review-loop が Bash から呼ぶ (承認済みのときだけ今すぐ実行、変更の有無を見ない)
 │   ├── trust-verify.sh     # 利用者が実行する: verify.sh の内容 (SHA-256) を承認する
 │   ├── check-enabled.sh    # 利用者の settings に登録する SessionStart: プロジェクトの settings が code-guard を外していれば警告する
 │   ├── check-deps.sh       # SessionStart: jq / perl が無いときだけ知らせる (止めない)
+│   ├── check-legacy.sh     # SessionStart: 旧 code-loops / code-workflow が有効なままなら知らせる (止めない)
 │   └── lib/                # 共通の関数 (判定結果の出力、設定の読み込み)
 ├── skills/
 │   ├── setup-verify/
@@ -51,6 +52,7 @@ claude-code-guard/
 │   ├── test-pr-title.sh
 │   ├── test-defaults.sh
 │   ├── test-pre-push-review.sh
+│   ├── test-check-legacy.sh
 │   ├── manual-check-onfailure.sh
 │   └── manual-check-multiple.sh
 ├── docs/

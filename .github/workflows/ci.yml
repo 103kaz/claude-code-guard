@@ -43,8 +43,10 @@ jobs:
         run: bash tests/test-pr-title.sh
       - name: Option default tests
         run: bash tests/test-defaults.sh
+      - name: Legacy plugin warning tests
+        run: bash tests/test-check-legacy.sh
       - name: Pre-push review hook tests
         run: bash tests/test-pre-push-review.sh
       - name: shellcheck (pre-push review hook)
         if: runner.os == 'Linux'
-        run: shellcheck scripts/pre-push-review.sh
+        run: shellcheck scripts/pre-push-review.sh scripts/check-legacy.sh

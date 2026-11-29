@@ -20,6 +20,7 @@ bash tests/test-chain.sh
 bash tests/test-pr-title.sh
 bash tests/test-defaults.sh
 bash tests/test-pre-push-review.sh
+bash tests/test-check-legacy.sh
 ```
 
 ## PR

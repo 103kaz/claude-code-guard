@@ -15,14 +15,14 @@ Claude Code にハーネスを組み込むプラグインです。ハーネス�
 
 ## レビューのループと push の前の促し
 
-- `/code-guard:review-loop` は、ブランチの差分をレビューして直し、1 周で指摘が出なくなるまで繰り返します。`.claude/verify.sh` は自分では実行しません。検証ループが、ファイルが変わったターンの終わりに、スクリプトを承認したあとで実行します (「[検証ループ](#検証ループ)」を参照)。ファイルを変えないレビューでは、そのターンに `verify.sh` が走りません。`/code-guard:doc-code-consistency` は、文書と実装の照合をします。
+- `/code-guard:review-loop` は、ブランチの差分をレビューして直し、1 周で指摘が出なくなるまで繰り返します。各周で `scripts/verify-loop.sh run` を通して `.claude/verify.sh` を実行します。スクリプトをあなたが承認したあとだけで、無い・未承認のときは実行せずに伝えます (「[検証ループ](#検証ループ)」を参照)。`/code-guard:doc-code-consistency` は、文書と実装の照合をします。
 - `git push` のフックは、各コミットの最初の push を止め、止めたあとにレビューのループが走ったときの再試行を通します。ループの修正が止めたコミットの上に足すコミットは、同じ push で一度だけ通ります。規則は `scripts/pre-push-review.sh` の先頭のコメントにあります。ガードの判定は別です。保護ブランチへの push は止まり、`confirm_push` は確認を出します。どちらかが止めれば、push は実行されません。
 - オプション `pre_push_review` (既定は有効) で、push の前の促しを切れます。push の前のレビューを別の規則で求めている人向けです。スキルは影響を受けません。プロジェクトに `.claude/verify.sh` が無いときは、止めるときのメッセージがそう伝えます。
 - 検証ループは、`.claude/verify.sh` の内容をあなたが承認したあとにだけ、それを実行します。承認するまでは、スクリプトを飛ばし、セッションの開始時と、ターンの終わりにセッションごと 1 回、知らせます。検証ループが動くのは、ファイルが変わったターンの終わりだけです。
 
 ## code-loops からの移行
 
-code-loops (0.3.8 まで) と、その依存だけの層だった code-workflow は閉じました。それらをアンインストールして `code-guard@claude-code-guard` を入れ、`/code-loops:review-loop` の代わりに `/code-guard:review-loop` を使います。設定はプラグインの ID ごとに保存されるので、`pre_push_review` などは `code-guard@claude-code-guard` で設定し直してください。古い code-loops が有効なままだと同じフックが二重に動くので、`claude plugin list` で確かめてください。
+code-loops (0.3.8 まで) と、その依存だけの層だった code-workflow は閉じました。それらをアンインストールして `code-guard@claude-code-guard` を入れ、`/code-loops:review-loop` の代わりに `/code-guard:review-loop` を使います。設定はプラグインの ID ごとに保存されるので、`pre_push_review` などは `code-guard@claude-code-guard` で設定し直してください。古い code-loops が有効なままだと同じフックが二重に動きます。`code-loops@...` や `code-workflow@...` が有効なままだと、セッションの開始時に警告します。入っているものは `claude plugin list` で確かめられます。
 
 ## 導入
 

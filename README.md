@@ -15,14 +15,14 @@ A Claude Code plugin that builds a harness into your project. The harness is hoo
 
 ## Review loop and push reminder
 
-- `/code-guard:review-loop` reviews the branch diff, fixes what it finds and repeats until a lap finds nothing. It does not run `.claude/verify.sh` itself; the verify loop does, at the end of a turn that changed files, once you approved the script (see [Verify loop](#verify-loop)). A review that changes no file ends a turn without running it. `/code-guard:doc-code-consistency` checks the documentation against the code.
+- `/code-guard:review-loop` reviews the branch diff, fixes what it finds and repeats until a lap finds nothing. Each lap it runs `.claude/verify.sh` through `scripts/verify-loop.sh run`, only once you approved the script (see [Verify loop](#verify-loop)); a missing or unapproved script is reported, not run. `/code-guard:doc-code-consistency` checks the documentation against the code.
 - A hook on `git push` blocks the first push of each commit and lets the retry through once the review loop has run after the block. Commits that the loop's fixes add on top of the blocked one go through once on the same push. The rules are in the comment at the top of `scripts/pre-push-review.sh`. The guards decide independently: a push to a protected branch is still blocked, and `confirm_push` still asks. If either blocks, the push does not run.
 - The option `pre_push_review` (default on) turns the push reminder off for a user whose own rule already asks for the review before a push. The skills are not affected. When the project has no `.claude/verify.sh`, the block message says so.
 - The verify loop runs `.claude/verify.sh` only after you approved its content. Until then the script is skipped, and you are told when a session opens and once per session at the end of a turn. The verify loop runs only at the end of a turn in which files changed.
 
 ## Moving from code-loops
 
-code-loops (0.3.8 and earlier) and code-workflow (which only depended on code-guard and code-loops) are closed. Uninstall them, install `code-guard@claude-code-guard`, and use `/code-guard:review-loop` instead of `/code-loops:review-loop`. Settings are stored per plugin id, so set `pre_push_review` and the other options again for `code-guard@claude-code-guard`. Two copies of the same hook (an old code-loops still enabled) run twice, so check `claude plugin list`.
+code-loops (0.3.8 and earlier) and code-workflow (which only depended on code-guard and code-loops) are closed. Uninstall them, install `code-guard@claude-code-guard`, and use `/code-guard:review-loop` instead of `/code-loops:review-loop`. Settings are stored per plugin id, so set `pre_push_review` and the other options again for `code-guard@claude-code-guard`. Two copies of the same hook (an old code-loops still enabled) run twice; a SessionStart hook warns when `code-loops@...` or `code-workflow@...` is still enabled, and `claude plugin list` shows what is installed.
 
 ## Install
 

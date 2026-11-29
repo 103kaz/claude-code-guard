@@ -349,5 +349,28 @@ run_hook rn1
 grep -q 'trust-verify.sh' <<<"$OUT" || ng "no new notice after the content changed in the same session"
 repo="$git_repo"
 
+# "run": Claude (the review loop) runs it from a Bash call, with no hook input on stdin and no change check.
+# Exit 0 passed, 1 failed (output shown), 3 not run (missing or not approved)
+run_mode_nostdin() { ( cd "$repo" && env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_DATA="$tmp/data" bash "$hook" run >"$tmp/run.out" 2>"$tmp/run.err" </dev/null ); RUN_RC=$?; }
+repo="$tmp/runmode"; git init -q -b main "$repo"; mkdir -p "$repo/.claude"
+run_mode_nostdin
+{ [ "$RUN_RC" = 3 ] && grep -q 'setup-verify' "$tmp/run.err"; } || ng "run: missing verify.sh did not exit 3 naming setup-verify (rc=$RUN_RC)"
+set_verify_untrusted 'echo ran >>"$(dirname "$0")/../ran.txt"; exit 0'
+run_mode_nostdin
+{ [ "$RUN_RC" = 3 ] && grep -q 'trust-verify.sh' "$tmp/run.err" && [ ! -e "$repo/ran.txt" ]; } || ng "run: an unapproved verify.sh ran or was not reported (rc=$RUN_RC)"
+trust_verify
+# No change in the tree and no mark: run still runs it (the review loop may have changed nothing)
+run_mode_nostdin
+{ [ "$RUN_RC" = 0 ] && [ -e "$repo/ran.txt" ]; } || ng "run: an approved verify.sh did not run (rc=$RUN_RC)"
+set_verify 'echo broken-check; exit 1'
+run_mode_nostdin
+[ "$RUN_RC" = 1 ] || ng "run: a failing verify.sh exit code was $RUN_RC, not 1"
+cat "$tmp/run.out" "$tmp/run.err" | grep -q 'broken-check' || ng "run: a failing verify.sh's output was not shown"
+# It does not read stdin (a terminal or an open pipe would hang a hook-style read)
+set_verify 'exit 0'
+sleep 3 | ( cd "$repo" && env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_DATA="$tmp/data" perl -e 'alarm 1; exec @ARGV' bash "$hook" run >/dev/null 2>&1 )
+[ "$?" != 142 ] || ng "run: waited for stdin"
+repo="$git_repo"
+
 if [ "$fail" = 0 ]; then echo "all $n verify loop checks passed"; fi
 exit "$fail"

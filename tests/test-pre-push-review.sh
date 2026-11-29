@@ -311,6 +311,17 @@ mkdir -p "$repo/.claude" && : >"$repo/.claude/verify.sh"
 new_head v2
 if block_text | grep -q 'verify.sh'; then echo "FAIL verify.sh present, message mentions it"; fail=1; else echo "ok   present verify.sh adds nothing"; fi
 
+# The text of a heredoc is not a command: a script or a note that mentions `git push` is not a push.
+new_head h1
+check 0 "$repo" $'python3 - <<\'E\'\nprint("git push origin x")\nE'
+check 0 "$repo" $'cat <<EOF\ngit push origin x\nEOF'
+check 0 "$repo" $'cat <<-EOF\n\tgit push\n\tEOF'
+check 0 "$repo" $'cat > notes.md <<"EOT"\n$ git push\nEOT\necho done'
+check 0 "$repo" $'cat <<A <<B\ngit push\nA\ngit push\nB'
+# A push after the heredoc is still judged (and an unterminated heredoc hides the rest, like the shell reads it)
+check 2 "$repo" $'cat <<EOF\ngit push\nEOF\ngit push origin h2'
+check 2 "$repo" $'echo a <<<x; git push origin h3'
+
 # The record lives under $CLAUDE_PLUGIN_DATA/pre-push; the 30-day cleanup must not touch the verify loop's records next to it.
 mkdir -p "$work/data/verify"
 : >"$work/data/verify/old.count"
