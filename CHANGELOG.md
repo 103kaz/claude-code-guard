@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+- The plugin code-loops (up to 0.3.8) and the layer plugin code-workflow are merged into code-guard; both repositories are closed. The skills are `/code-guard:review-loop` and `/code-guard:doc-code-consistency`, and the hook that blocks the first `git push` of each commit until the review loop has run is `scripts/pre-push-review.sh`, with the option `pre_push_review` (default on, same meaning as in code-loops). To move: uninstall code-loops and code-workflow, install `code-guard@claude-code-guard`, and set the options again for that plugin id.
+- `/code-guard:review-loop` no longer branches on whether code-guard is enabled: it never runs `.claude/verify.sh` itself, because the verify loop runs it at the end of a turn that changed files, once the user approved the script. Its report starts with "Verification: left to the verify loop" or "not done (no .claude/verify.sh)".
+- The pre-push hook keeps its record under `${CLAUDE_PLUGIN_DATA}/pre-push` (without the variable, under `$CLAUDE_CONFIG_DIR/plugins/data/code-guard/pre-push`), so its 30-day cleanup does not touch the verify loop's records next to it. Records of code-loops are not read; the first push of each commit asks once again.
+- `init-verify` is gone; `/code-guard:setup-verify` does the same and also tells how to approve the script.
+- New test `tests/test-pre-push-review.sh` (run by CI, with shellcheck on Linux).
+
 ## 0.7.0 (2026-11-29)
 
 - The user is told when a session opens in a git project that `.claude/verify.sh` is missing or not approved, so nothing is verified (new SessionStart hook `verify-loop.sh start`). Before, the notice came only at the end of a turn that changed files, so a session that only reviews never said it verified nothing. The records are shared with the Stop hook, so one session does not hear the same notice twice; `verify_missing_notice` still turns off the missing-script notice.

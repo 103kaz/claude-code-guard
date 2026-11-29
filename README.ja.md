@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Claude Code にハーネスを組み込むプラグインです。ハーネスは、危ない操作をフックで止める仕組みです。検証ループは、応答を終える前にプロジェクト自身の検証を走らせ、その `verify.sh` は `/code-guard:setup-verify` で作れます。レビューのループと文書の照合は、0.3.0 で削除しました。[code-loops](https://github.com/103kaz/claude-code-loops) に `/code-loops:review-loop` と `/code-loops:doc-code-consistency` があります。
+Claude Code にハーネスを組み込むプラグインです。ハーネスは、危ない操作をフックで止める仕組みです。検証ループは、応答を終える前にプロジェクト自身の検証を走らせ、その `verify.sh` は `/code-guard:setup-verify` で作れます。`/code-guard:review-loop` はブランチの差分をレビューして直し、`/code-guard:doc-code-consistency` は文書と実装の照合をし、フックが各コミットの最初の push の前にレビューを求めます。0.8.0 から、別プラグインだった code-loops (0.3.8 まで) の機能を含みます。「[code-loops からの移行](#code-loops-からの移行)」を参照してください。
 
 ## 保証しないこと
 
@@ -13,17 +13,16 @@ Claude Code にハーネスを組み込むプラグインです。ハーネス�
 - フックの入力の形やプラグインの仕組みは、Claude Code の版で変わることがあります。[動作を確かめた版](#動作を確かめた版)を見てください。
 - リポジトリ側でプラグインを外せます。プロジェクトの `.claude/settings.json` の `enabledPlugins` は、ユーザーの設定より優先されます。Claude がこれらのファイルを書き換えるのは止まりますが (確認またはブロック)、クローンした時点で入っている設定は止められません。プラグインを外されるとフックは一つも動かないので、プラグイン自身では気づけません。知るための方法は「[リポジトリがプラグインを外すとき](#リポジトリがプラグインを外すとき)」にあります。
 
-## 単独で使うとき
+## レビューのループと push の前の促し
 
-- レビューのループも、push の前の促しもありません。ガードを通る push は、レビューを求められません。求めるには [code-loops](https://github.com/103kaz/claude-code-loops) を足します。
-- 検証ループは、`.claude/verify.sh` の内容をあなたが承認したあとにだけ、それを実行します (「[検証ループ](#検証ループ)」を参照)。承認するまでは、スクリプトを飛ばし、セッションに 1 回だけ知らせます。何も検証しないままターンが終わることがあるので、その知らせを見てください。
-- 検証ループが動くのは、ファイルが変わったターンの終わりだけです。
+- `/code-guard:review-loop` は、ブランチの差分をレビューして直し、1 周で指摘が出なくなるまで繰り返します。`.claude/verify.sh` は自分では実行しません。検証ループが、ファイルが変わったターンの終わりに、スクリプトを承認したあとで実行します (「[検証ループ](#検証ループ)」を参照)。ファイルを変えないレビューでは、そのターンに `verify.sh` が走りません。`/code-guard:doc-code-consistency` は、文書と実装の照合をします。
+- `git push` のフックは、各コミットの最初の push を止め、止めたあとにレビューのループが走ったときの再試行を通します。ループの修正が止めたコミットの上に足すコミットは、同じ push で一度だけ通ります。規則は `scripts/pre-push-review.sh` の先頭のコメントにあります。ガードの判定は別です。保護ブランチへの push は止まり、`confirm_push` は確認を出します。どちらかが止めれば、push は実行されません。
+- オプション `pre_push_review` (既定は有効) で、push の前の促しを切れます。push の前のレビューを別の規則で求めている人向けです。スキルは影響を受けません。プロジェクトに `.claude/verify.sh` が無いときは、止めるときのメッセージがそう伝えます。
+- 検証ループは、`.claude/verify.sh` の内容をあなたが承認したあとにだけ、それを実行します。承認するまでは、スクリプトを飛ばし、セッションの開始時と、ターンの終わりにセッションごと 1 回、知らせます。検証ループが動くのは、ファイルが変わったターンの終わりだけです。
 
-## code-loops と使うとき
+## code-loops からの移行
 
-- code-guard が有効だと、`/code-loops:review-loop` は `.claude/verify.sh` を自分では実行しません。検証は検証ループに任せます (code-guard が有効かは、`/code-guard:setup-verify` が使えるかで判断します)。最初のレビューの前に `verify.sh` を一度承認してください。ファイルを変えないレビューでは、そのターンに `verify.sh` が走りません。
-- code-loops は、ここのガードと並べて `git push` にフックを登録します。各コミットの最初の push を止め、止めたあとにレビューのループが走ったときの再試行を通します (code-loops 0.3.2 以降)。ガードの判定は別です。保護ブランチへの push は止まり、`confirm_push` は確認を出します。どちらかが止めれば、push は実行されません。
-- 両方を一度に入れるには [claude-code-workflow](https://github.com/103kaz/claude-code-workflow) を使います。設定はプラグインの ID ごとに保存されます。そのマーケットプレイスから入れると ID が `code-guard@claude-code-workflow` になるので、`/plugin` の画面で設定し直してください。
+code-loops (0.3.8 まで) と、その依存だけの層だった code-workflow は閉じました。それらをアンインストールして `code-guard@claude-code-guard` を入れ、`/code-loops:review-loop` の代わりに `/code-guard:review-loop` を使います。設定はプラグインの ID ごとに保存されるので、`pre_push_review` などは `code-guard@claude-code-guard` で設定し直してください。古い code-loops が有効なままだと同じフックが二重に動くので、`claude plugin list` で確かめてください。
 
 ## 導入
 

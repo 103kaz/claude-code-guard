@@ -3,7 +3,7 @@
 Claude Code のプラグイン code-guard。仕様は `docs/spec.md`、使い方は `README.md` / `README.ja.md`。
 
 ## 変更するとき
-- ガードの判定を変えたら、先に `tests/test-guard.sh` にケースを足してから直す。検証ループなら `tests/test-verify.sh`。
+- ガードの判定を変えたら、先に `tests/test-guard.sh` にケースを足してから直す。検証ループなら `tests/test-verify.sh`、push の前のフックなら `tests/test-pre-push-review.sh`。
 - 公開リポジトリなので、個人情報 (ユーザー名、メールアドレス、手元のパス、非公開リポジトリの名前) を書かない。
 - レビューの観点 (`.claude/review/checklist.md`) には観点と確かめ方だけを書き、経緯を書かない。
 - 機密パターン名 (`.env`、`*.tfvars`、`*.key` など) を含むガードやテストは、Bash の heredoc ではなく Write / Edit ツールで作る。自分のガードに止められるため。
@@ -19,6 +19,7 @@ bash tests/test-check-enabled.sh
 bash tests/test-chain.sh
 bash tests/test-pr-title.sh
 bash tests/test-defaults.sh
+bash tests/test-pre-push-review.sh
 ```
 
 ## PR
