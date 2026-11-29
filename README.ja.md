@@ -93,7 +93,7 @@ bash 3.2 以上、`jq`、`perl` が要ります。対象は macOS と Linux で�
 
 ## 検証ループ
 
-ファイルを変えたまま応答を終えようとしたとき、プロジェクトに `.claude/verify.sh` があれば Stop フックが走らせます。失敗したら出力の末尾 80 行を Claude に返します (exit 2)。1 回の中で `verify_max_retry` 回 (既定 3) 失敗したら、ユーザーに知らせて通します。`.claude/verify.sh` が無ければループは動きません。ファイルが変わっていたときは、`/code-guard:setup-verify` で作れることをセッションにつき 1 回知らせます (`verify_missing_notice` で止められます)。
+ファイルを変えたまま応答を終えようとしたとき、プロジェクトに `.claude/verify.sh` があれば Stop フックが走らせます。失敗したら出力の末尾 80 行を Claude に返します (exit 2)。1 回の中で `verify_max_retry` 回 (既定 3) 失敗したら、ユーザーに知らせて通します。`.claude/verify.sh` が無ければループは動きません。git のプロジェクトでセッションを開いたとき、何も検証されないことと `/code-guard:setup-verify` で作れることをセッションにつき 1 回知らせます。承認されていないスクリプトにも同じ知らせを出します (無いときの知らせは `verify_missing_notice` で止められます)。レビューだけでファイルを変えないセッションでも、検証していないことが分かります。
 
 「変わったか」は、プロンプトを送った時点の HEAD、追跡中のファイルの差分、追跡外のファイルの指紋と比べます。回の前からある変更だけでは走りません。git の外では、プロンプトを送った後に変わった・名前を変えた・消したファイルがあれば走ります。
 
@@ -136,14 +136,14 @@ exec "${CLAUDE_PROJECT_DIR:-.}/scripts/verify.sh"
 | `confirm_push` | `false` | 作業ブランチへの push に確認を出す |
 | `pr_title_prefixes` | 空 (無効) | `gh pr create` / `gh pr edit` のタイトルが始まるべきプレフィックス (`feat`、`fix` など) |
 | `pack_github` / `pack_terraform` / `pack_gcp` / `pack_cloudflare` | `true` | パックの有効・無効 |
-| `verify_missing_notice` | `true` | `.claude/verify.sh` が無いままファイルが変わったとき、セッションにつき 1 回知らせる |
+| `verify_missing_notice` | `true` | git のプロジェクトでセッションを開いたとき、またはファイルが変わったとき、`.claude/verify.sh` が無ければセッションにつき 1 回知らせる |
 | `verify_max_retry` | `3` | 検証ループの 1 回あたりのやり直しの回数 (1〜10) |
 
 プロジェクトごとの上書きはできません。
 
 ## リポジトリがプラグインを外すとき
 
-プロジェクトの `.claude/settings.json` や `.claude/settings.local.json` の `enabledPlugins` はあなたの設定より優先され、外されたプラグインはフックを一つも動かさないので、code-guard は内側から警告できません。知るには、プラグインの外にあたる自分の settings に、`scripts/check-enabled.sh` を SessionStart のフックとして登録します。プロジェクトの settings が `code-guard@...` を `false` にしているときだけ警告を出し、止めはしません。
+プロジェクトの `.claude/settings.json` や `.claude/settings.local.json` の `enabledPlugins` はあなたの設定より優先され、外されたプラグインはフックを一つも動かさないので、code-guard は内側から警告できません。知るには、プラグインの外にあたる自分の settings に、`scripts/check-enabled.sh` を SessionStart のフックとして登録します。プロジェクトの settings が `code-guard@...` を `false` にしていて、あなたの settings とプロジェクトの settings を合わせた結果、有効な `code-guard@...` が他に無いときだけ警告を出し、止めはしません。
 
 `scripts/check-enabled.sh` を `~/.claude/hooks/code-guard-check-enabled.sh` にコピーし、`~/.claude/settings.json` に次を足します。
 
