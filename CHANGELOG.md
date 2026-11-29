@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+- The plugin code-loops (up to 0.3.8) and the layer plugin code-workflow are merged into code-guard; both repositories are closed. The skills are `/code-guard:review-loop` and `/code-guard:doc-code-consistency`, and the hook that blocks the first `git push` of each commit until the review loop has run is `scripts/pre-push-review.sh`, with the option `pre_push_review` (default on, same meaning as in code-loops). To move: uninstall code-loops and code-workflow, install `code-guard@claude-code-guard`, and set the options again for that plugin id.
+- `/code-guard:review-loop` no longer branches on whether code-guard is enabled; the code-loops variant that left verification to code-guard is gone.
+- The pre-push hook keeps its record under `${CLAUDE_PLUGIN_DATA}/pre-push` (without the variable, under `$CLAUDE_CONFIG_DIR/plugins/data/code-guard/pre-push`), so its 30-day cleanup does not touch the verify loop's records next to it. Records of code-loops are not read; the first push of each commit asks once again.
+- `init-verify` is gone; `/code-guard:setup-verify` does the same and also tells how to approve the script.
+- New test `tests/test-pre-push-review.sh` (run by CI, with shellcheck on Linux).
+- Fixed: the pre-push hook no longer reads the body of a heredoc as commands. A script or a note that mentions `git push` (`python3 - <<'E' ... E`, `cat <<EOF`, `<<-EOF`, several on one line) was blocked as if it were a push. A push after the heredoc is still judged, and `<<<` is a here-string. Without `jq` the hook cannot see the line breaks, so there the body is still read as commands (it errs toward asking for the review).
+- New: `verify-loop.sh run` runs `.claude/verify.sh` from a Bash call, without the change check and without reading stdin, only while the user has approved the script (exit 0 passed, 1 failed with the output, 3 not run with the reason). `/code-guard:review-loop` uses it each lap, so a review that changes no file is verified too, and its report says "Verification: done" or "not done" again.
+- New SessionStart hook `check-legacy.sh`: when `code-loops@...` or `code-workflow@...` is still enabled (user, project and local settings merged per key), the user and Claude are told that its pre-push hook now runs next to this plugin's, and how to move. New test `tests/test-check-legacy.sh`.
+- Fixed: the terraform, gcloud / gsutil, wrangler, `gh api` and `rm -r /` rules no longer read text that is only printed or written as a message. `echo "terraform destroy"`, `grep -rn "wrangler delete" docs/`, `git commit -m "... terraform apply ..."`, `gh pr create --body "..."` and heredoc bodies written to a file pass; the same words as a command, in `$( )` or backticks, or in a script given to `sh` / `bash` are still stopped. Quoted file names are still inspected, so the secret-file rules are unchanged.
+- Fixed: `terraform destroy` / `apply` followed directly by `)` or a backtick (`$(terraform destroy)`) was not matched.
+- Fixed: the pre-push hook no longer reads a `<<` in shell arithmetic (`$((1<<n))`) or inside a string that spans lines as a heredoc, and `verify-loop.sh run` exits 3 (not 0) when the project directory or `lib/verify-trust.sh` cannot be used.
+
 ## 0.7.0 (2026-11-29)
 
 - The user is told when a session opens in a git project that `.claude/verify.sh` is missing or not approved, so nothing is verified (new SessionStart hook `verify-loop.sh start`). Before, the notice came only at the end of a turn that changed files, so a session that only reviews never said it verified nothing. The records are shared with the Stop hook, so one session does not hear the same notice twice; `verify_missing_notice` still turns off the missing-script notice.
