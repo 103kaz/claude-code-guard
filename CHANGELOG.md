@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## 0.8.0 (2026-11-29)
 
 - The plugin code-loops (up to 0.3.8) and the layer plugin code-workflow are merged into code-guard; both repositories are closed. The skills are `/code-guard:review-loop` and `/code-guard:doc-code-consistency`, and the hook that blocks the first `git push` of each commit until the review loop has run is `scripts/pre-push-review.sh`, with the option `pre_push_review` (default on, same meaning as in code-loops). To move: uninstall code-loops and code-workflow, install `code-guard@claude-code-guard`, and set the options again for that plugin id.
 - `/code-guard:review-loop` no longer branches on whether code-guard is enabled; the code-loops variant that left verification to code-guard is gone.
