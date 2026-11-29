@@ -70,29 +70,6 @@ soft_block() {
   soft_reason="${soft_reason:+$soft_reason / }[may be a false positive; approve if it is] $1"
 }
 
-if pack_on terraform; then
-# --- Terraform pack ---
-TF="${P}terraform([[:space:]]+-[^[:space:]]+)*[[:space:]]+"
-if grep -Eq "${TF}(destroy|import|taint|untaint|force-unlock)([[:space:]\"']|$)" <<<"$cmd"; then
-  block "terraform destroy/import/taint/untaint/force-unlock are not allowed"
-fi
-# apply is allowed only for a reviewed saved plan file, with approval
-if grep -Eq "${TF}apply([[:space:]\"']|$)" <<<"$cmd"; then
-  if grep -Eq "${TF}plan([[:space:]\"']|$)" <<<"$cmd"; then
-    block "do not run plan and apply in one command (show the plan to the user and get their OK before apply)"
-  fi
-  if grep -Eq "${TF}apply([^|;&]*)[[:space:]]-(auto-approve|destroy|target|replace|var|var-file|refresh-only)([[:space:]=]|$)" <<<"$cmd"; then
-    block "do not use -auto-approve/-destroy/-target/-replace/-var/-var-file/-refresh-only with terraform apply (apply a saved plan file)"
-  fi
-  if ! grep -Eq "${TF}apply([[:space:]]+-[^[:space:]]+)*[[:space:]]+[^-[:space:]][^[:space:]]*plan[^[:space:]]*([[:space:]\"';&|]|$)" <<<"$cmd"; then
-    block "terraform apply is allowed only with a saved plan file (name contains plan): terraform apply <planfile>"
-  fi
-  add_ask "terraform apply: confirm the user has OKed applying this plan in chat before approving"
-fi
-if grep -Eq "${TF}state[[:space:]]+(rm|mv|push|pull|replace-provider)" <<<"$cmd"; then
-  block "changing or dumping terraform state is not allowed"
-fi
-fi
 
 # --- Secret files and values (core) ---
 # Names are matched without case: macOS volumes are usually case-insensitive (cat .ENV reads .env). Globs keep case
@@ -111,6 +88,40 @@ if grep -Eq "${P}(git([[:space:]]+-[^[:space:]]+)*[[:space:]]+(commit|tag)|gh[[:
   cmd_msg="$(awk "$HEREDOC_AWK" <<<"$cmd" \
     | MSGFLAGS="$msg_flags" perl -0pe 'my $dq = qr/"(?:[^"\\\$\x60]|\\.|\$(?!\())*"/; s/(?<=\s)($ENV{MSGFLAGS})([ =])($dq|\x27[^\x27]*\x27)/$1$2""/gs' \
     | perl -0pe 'my $dq = qr/"(?:[^"\\\$\x60]|\\.|\$(?!\())*"/; 1 while s/((?:^|[;&|\n])[ \t]*gh[ \t]+(?:pr|issue)[ \t]+(?:create|edit|comment|review|close)(?:[^;&|"\x27\n]|"(?:[^"\\]|\\.)*"|\x27[^\x27]*\x27)*?[ \t])(-b|-t)([ =])($dq|\x27[^\x27]*\x27)/$1-X$2$3""/s' 2>/dev/null)" || cmd_msg="$cmd"
+fi
+# cmd_inert: the command with text that is only printed or searched taken out, for the rules that look for a command WORD
+# (terraform apply, wrangler delete, gcloud ... delete, rm -r /, a mutating gh api, secret file names). Message text and
+# heredoc bodies are already gone (cmd_msg); when the whole command is only searches and prints (lib/blank-printed.pl), the
+# quoted strings are emptied too: echo "terraform destroy" and grep -rn "wrangler delete" docs/ do not run those commands.
+# Any other command keeps its text, and a failed run keeps the command as it is
+cmd_inert="$cmd_msg"
+if grep -Eq "${P}(grep|egrep|fgrep|rg|ag|echo|printf)[[:space:]]" <<<"$cmd_msg"; then
+  cmd_inert="$(perl "${BASH_SOURCE[0]%/*}/lib/blank-printed.pl" <<<"$cmd_msg" 2>/dev/null)" || cmd_inert="$cmd_msg"
+  [ -n "$cmd_inert" ] || cmd_inert="$cmd_msg"
+fi
+
+if pack_on terraform; then
+# --- Terraform pack ---
+TF="${P}terraform([[:space:]]+-[^[:space:]]+)*[[:space:]]+"
+if grep -Eq "${TF}(destroy|import|taint|untaint|force-unlock)([[:space:]\"');&|\`]|$)" <<<"$cmd_inert"; then
+  block "terraform destroy/import/taint/untaint/force-unlock are not allowed"
+fi
+# apply is allowed only for a reviewed saved plan file, with approval
+if grep -Eq "${TF}apply([[:space:]\"');&|\`]|$)" <<<"$cmd_inert"; then
+  if grep -Eq "${TF}plan([[:space:]\"');&|\`]|$)" <<<"$cmd_inert"; then
+    block "do not run plan and apply in one command (show the plan to the user and get their OK before apply)"
+  fi
+  if grep -Eq "${TF}apply([^|;&]*)[[:space:]]-(auto-approve|destroy|target|replace|var|var-file|refresh-only)([[:space:]=]|$)" <<<"$cmd_inert"; then
+    block "do not use -auto-approve/-destroy/-target/-replace/-var/-var-file/-refresh-only with terraform apply (apply a saved plan file)"
+  fi
+  if ! grep -Eq "${TF}apply([[:space:]]+-[^[:space:]]+)*[[:space:]]+[^-[:space:]][^[:space:]]*plan[^[:space:]]*([[:space:]\"';&|]|$)" <<<"$cmd_inert"; then
+    block "terraform apply is allowed only with a saved plan file (name contains plan): terraform apply <planfile>"
+  fi
+  add_ask "terraform apply: confirm the user has OKed applying this plan in chat before approving"
+fi
+if grep -Eq "${TF}state[[:space:]]+(rm|mv|push|pull|replace-provider)" <<<"$cmd_inert"; then
+  block "changing or dumping terraform state is not allowed"
+fi
 fi
 # JS/TS properties (e.key, event.key, item.key ...) are not key files. Drop them only when they are the search pattern of
 # grep / rg (the first non-option argument); cat data.key is still a read of a key file
@@ -181,18 +192,18 @@ fi
 
 # --- GCP pack: cloud operations that lose data, secret values ---
 if pack_on gcp; then
-  if grep -Eq 'gcloud([^|;&]*)(compute[[:space:]]+(disks|instances|snapshots|resource-policies|images)[[:space:]]+delete|projects[[:space:]]+delete|storage[[:space:]]+(rm|buckets[[:space:]]+delete)|sql[[:space:]]+instances[[:space:]]+delete)' <<<"$cmd" \
-     || grep -Eq "${P}gsutil([^|;&]*)[[:space:]](rm|rb)([[:space:]]|$)" <<<"$cmd"; then
+  if grep -Eq 'gcloud([^|;&]*)(compute[[:space:]]+(disks|instances|snapshots|resource-policies|images)[[:space:]]+delete|projects[[:space:]]+delete|storage[[:space:]]+(rm|buckets[[:space:]]+delete)|sql[[:space:]]+instances[[:space:]]+delete)' <<<"$cmd_inert" \
+     || grep -Eq "${P}gsutil([^|;&]*)[[:space:]](rm|rb)([[:space:]]|$)" <<<"$cmd_inert"; then
     block "deleting cloud disks / instances / projects / storage is not allowed"
   fi
-  if grep -Eq 'gcloud([^|;&]*)(secrets[[:space:]]+versions[[:space:]]+access|auth[[:space:]]+(application-default[[:space:]]+)?print-(access|identity)-token)' <<<"$cmd"; then
+  if grep -Eq 'gcloud([^|;&]*)(secrets[[:space:]]+versions[[:space:]]+access|auth[[:space:]]+(application-default[[:space:]]+)?print-(access|identity)-token)' <<<"$cmd_inert"; then
     block "printing Secret Manager values or access tokens is not allowed"
   fi
 fi
 
 # --- Cloudflare pack (wrangler): deploys that bypass Git, deleting or changing resources and secrets are for a human ---
 if pack_on cloudflare \
-   && grep -Eq "${P}wrangler(([[:space:]]+(-c|--config|-e|--env|--cwd)[[:space:]]+[^[:space:]]+)|([[:space:]]+-[^[:space:]]+))*[[:space:]]+(deploy|publish|delete|rollback|versions[[:space:]]+deploy|pages[[:space:]]+(deploy|publish)|pages[[:space:]]+(project|deployment)[[:space:]]+delete|(r2|kv|d1|queues|vectorize|hyperdrive)([[:space:]]+[^|;&[:space:]]+)*[[:space:]]+delete|secret[[:space:]]+(put|delete|bulk))([[:space:]\"']|$)" <<<"$cmd"; then
+   && grep -Eq "${P}wrangler(([[:space:]]+(-c|--config|-e|--env|--cwd)[[:space:]]+[^[:space:]]+)|([[:space:]]+-[^[:space:]]+))*[[:space:]]+(deploy|publish|delete|rollback|versions[[:space:]]+deploy|pages[[:space:]]+(deploy|publish)|pages[[:space:]]+(project|deployment)[[:space:]]+delete|(r2|kv|d1|queues|vectorize|hyperdrive)([[:space:]]+[^|;&[:space:]]+)*[[:space:]]+delete|secret[[:space:]]+(put|delete|bulk))([[:space:]\"']|$)" <<<"$cmd_inert"; then
   block "wrangler deploy / delete / rollback / secret changes are not allowed (deploys that bypass Git and resource or secret changes are for a human)"
 fi
 
@@ -600,11 +611,11 @@ gh_api_settings_ok() {
 # Mutating gh api calls can bypass ask and block rules, so they are blocked (GET only).
 # Exception: a lone call to a repository-settings path (the repo itself, rulesets, private-vulnerability-reporting, vulnerability-alerts, actions/permissions)
 # is allowed with approval. Methods and fields are narrowed per path (gh_api_settings_ok)
-if grep -Eiq "${P}gh[[:space:]]+api([^|;&]*)[[:space:]](-X|--method)[[:space:]=]*[\"']?(POST|PUT|PATCH|DELETE)" <<<"$cmd" \
-   || { grep -Eq "${P}gh[[:space:]]+api([^|;&]*)[[:space:]](-[fF][^[:space:]]*|--field|--raw-field|--input)([[:space:]=]|$)" <<<"$cmd" \
-        && ! { grep -Eq "${P}gh[[:space:]]+api[[:space:]]+graphql([[:space:]]|$)" <<<"$cmd" \
-               && ! grep -Eiq 'mutation|--input' <<<"$cmd"; }; }; then
-  if [ "$(wc -l <<<"$cmd" | tr -d ' ')" -le 1 ] && gh_api_settings_ok "$cmd"; then
+if grep -Eiq "${P}gh[[:space:]]+api([^|;&]*)[[:space:]](-X|--method)[[:space:]=]*[\"']?(POST|PUT|PATCH|DELETE)" <<<"$cmd_inert" \
+   || { grep -Eq "${P}gh[[:space:]]+api([^|;&]*)[[:space:]](-[fF][^[:space:]]*|--field|--raw-field|--input)([[:space:]=]|$)" <<<"$cmd_inert" \
+        && ! { grep -Eq "${P}gh[[:space:]]+api[[:space:]]+graphql([[:space:]]|$)" <<<"$cmd_inert" \
+               && ! grep -Eiq 'mutation|--input' <<<"$cmd_inert"; }; }; then
+  if [ "$(wc -l <<<"$cmd_inert" | tr -d ' ')" -le 1 ] && gh_api_settings_ok "$cmd"; then
     add_ask "gh api (repository settings change): confirm the user has OKed this repository and setting in chat before approving"
   else
     block "mutating gh api requests (POST/PUT/PATCH/DELETE, -f/-F/--input) are not allowed (except a lone call to a repository-settings path)"
@@ -658,7 +669,7 @@ if grep -Eq "${P}${SHELL_OPTS}[[:space:]]+(<[[:space:]]*)?<\(${FETCH}" <<<"$cmd"
    || grep -Eq "${P}(${SHELL_OPTS}[[:space:]]+-[A-Za-z]*c|eval)[[:space:]]+[\"']?(\\\$\(|\`)${FETCH}" <<<"$cmd"; then
   soft_block "runs code fetched by curl/wget through process substitution or bash -c / eval (do not run code from an untrusted source). Confirm the user has OKed the source and contents in chat before approving"
 fi
-if grep -Eq "${P}rm[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[A-Za-z]*[rR][A-Za-z]*[[:space:]]+(-[A-Za-z]+[[:space:]]+)*(/|~|\\\$HOME|\\\$\\{HOME\\}|\"\\\$HOME\")/?\*?([[:space:]\"';&|]|$)" <<<"$cmd"; then
+if grep -Eq "${P}rm[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[A-Za-z]*[rR][A-Za-z]*[[:space:]]+(-[A-Za-z]+[[:space:]]+)*(/|~|\\\$HOME|\\\$\\{HOME\\}|\"\\\$HOME\")/?\*?([[:space:]\"';&|]|$)" <<<"$cmd_inert"; then
   block "rm -r on the root or home directory is not allowed"
 fi
 # rm -r in the working tree is asked (untracked files cannot be restored even with git; same as git clean).

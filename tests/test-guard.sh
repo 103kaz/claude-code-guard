@@ -1754,6 +1754,37 @@ n=$((n + 1))
 out="$(cd "$GUARD_CWD" && printf '%s' 'ls *.ts' | jq -Rs '{tool_name:"Bash",tool_input:{command:.}}' | bash "$tmp_hooks/guard-bash.sh" 2>/dev/null)"
 if ! grep -q '"permissionDecision": "ask"' <<<"$out"; then echo "FAIL (want ask when secret-glob.pl fails)"; fail=1; fi
 rm -rf "$tmp_hooks"
+# Text that is only printed, searched or written as a message names a command; it does not run it (the harness over-blocked these)
+check $ALLOW 'echo "terraform apply"'
+check $ALLOW 'echo "terraform destroy"'
+check $ALLOW 'grep -rn "terraform apply" docs/'
+check $ALLOW 'echo "wrangler delete foo"'
+check $ALLOW 'echo "gcloud projects delete x"'
+check $ALLOW 'printf "%s\n" "gh api -X DELETE /repos/a/b"'
+check $ALLOW 'echo "rm -rf /"'
+# Quoted file names stay inspected (grep -r x "keys/a.key" reads a secret file), so secret-file names are not in this list
+check $BLOCK 'echo "cat .env"'
+check $ALLOW 'git commit -m "terraform apply notes"'
+check $ALLOW 'gh pr create --title t --body "run terraform apply and gh pr merge"'
+check $ALLOW $'cat > n.md <<EOF\nterraform destroy\nEOF'
+check $ALLOW $'cat > n.md <<\'EOF\'\nwrangler delete x\ngcloud projects delete y\nEOF'
+# ... while the same words as a command are still stopped, also next to text that is only printed
+check $BLOCK 'terraform apply'
+check $BLOCK 'terraform destroy'
+check $BLOCK 'wrangler delete foo'
+check $BLOCK 'gcloud projects delete x'
+check $BLOCK 'echo "x" && terraform destroy'
+check $BLOCK 'echo "x"; wrangler delete foo'
+check $BLOCK 'echo "$(terraform destroy)"'
+check $BLOCK 'echo `terraform destroy`'
+check $BLOCK 'echo "$(cat .env)"'
+check $BLOCK 'bash -c "terraform destroy"'
+check $BLOCK 'echo "x" | sh -c "terraform destroy"'
+check $BLOCK $'cat <<EOF | sh\nterraform destroy\nEOF'
+check $BLOCK $'cat > f <<EOF\n$(terraform destroy)\nEOF'
+check $BLOCK 'echo "x" > .env'
+collect
+
 
 if [ "$fail" = 0 ]; then echo "all $n guard tests passed"; fi
 exit "$fail"
