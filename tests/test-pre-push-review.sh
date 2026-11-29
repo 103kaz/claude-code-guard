@@ -324,6 +324,11 @@ check 2 "$repo" $'echo a <<<x; git push origin h3'
 # A << inside quotes is not a heredoc: the push on the next line is still judged
 check 2 "$repo" $'git commit -m "mention <<EOF here"\ngit push origin h4'
 check 2 "$repo" $'echo \'<<EOF\'\ngit push origin h5'
+# << in shell arithmetic is a shift, not a heredoc
+check 2 "$repo" $'n=3; echo $((1<<n))\ngit push origin h6'
+check 2 "$repo" $'(( x = 1<<n ))\ngit push origin h7'
+# A string that spans lines: a << on its inner line is still inside the string
+check 2 "$repo" $'echo "\n<<X\n"; git push origin h8'
 
 # The record lives under $CLAUDE_PLUGIN_DATA/pre-push; the 30-day cleanup must not touch the verify loop's records next to it.
 mkdir -p "$work/data/verify"

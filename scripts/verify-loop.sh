@@ -30,7 +30,11 @@ mode="${1:-stop}"
 if [ "$mode" = run ]; then input=""; else input="$(cat)"; fi
 session="$(jq -r '.session_id // "nosession"' <<<"$input" 2>/dev/null || echo nosession)"
 root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-cd "$root" || exit 0
+if [ "$mode" = run ]; then
+  cd "$root" || { echo "code-guard: cannot enter the project directory $root; verification did not run." >&2; exit 3; }
+else
+  cd "$root" || exit 0
+fi
 
 state_dir="${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}/code-guard}/verify"
 mkdir -p "$state_dir" 2>/dev/null || state_dir="${TMPDIR:-/tmp}/code-guard-verify" && mkdir -p "$state_dir"
@@ -83,7 +87,10 @@ verify="$root/.claude/verify.sh"
 # (scripts/trust-verify.sh). Otherwise skip it and tell the user how to approve, once per session
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/verify-trust.sh
-. "$script_dir/lib/verify-trust.sh" || exit 0
+if ! . "$script_dir/lib/verify-trust.sh"; then
+  [ "$mode" = run ] && echo "code-guard: cannot load lib/verify-trust.sh; verification did not run." >&2 && exit 3
+  exit 0
+fi
 
 # tell_not_approved: the notice that .claude/verify.sh was not run. Said once per session for the same content; a different
 # content (an edit, a pull) is said again, so a skipped check is not mistaken for a pass

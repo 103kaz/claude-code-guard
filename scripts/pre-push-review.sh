@@ -90,6 +90,7 @@ command_line=${command_line//$'\\\n'/ }
 case $command_line in
   *'<<'*)
     command_line=$(printf '%s\n' "$command_line" | awk '
+      BEGIN { q = ""; ar = 0 }
       {
         if (n > 0) {
           t = $0
@@ -98,14 +99,17 @@ case $command_line in
           next
         }
         print
-        # Scan the line outside quotes (a `<<` inside a string is not a heredoc)
-        L = length($0); q = ""
+        # Scan outside quotes (a `<<` inside a string is not a heredoc). The quote state carries over lines, like the
+        # splitter below; inside (( )) a `<<` is a shift, not a heredoc
+        L = length($0)
         for (i = 1; i <= L; i++) {
           c = substr($0, i, 1)
           if (q != "") { if (c == q) q = ""; continue }
           if (c == "\\") { i++; continue }
           if (c == "\047" || c == "\"") { q = c; continue }
-          if (c == "<" && substr($0, i, 2) == "<<") {
+          if (c == "(" && substr($0, i, 2) == "((") { ar += 2; i++; continue }
+          if (c == ")" && ar > 0) { ar--; continue }
+          if (c == "<" && ar == 0 && substr($0, i, 2) == "<<") {
             if (substr($0, i + 2, 1) == "<") { i += 2; continue }
             rest = substr($0, i + 2)
             if (match(rest, /^-?[ \t]*[\\\047"]*[A-Za-z_][A-Za-z0-9_]*/)) {

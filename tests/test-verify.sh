@@ -374,6 +374,9 @@ sleep 3 | ( cd "$repo" && env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_DATA="$tmp/dat
 rm -f "$repo/.claude/verify.sh"; printf '#!/bin/bash\nexit 0\n' >"$tmp/target2.sh"; ln -s "$tmp/target2.sh" "$repo/.claude/verify.sh"
 run_mode_nostdin
 { [ "$RUN_RC" = 3 ] && grep -q 'symlink' "$tmp/run.err"; } || ng "run: a symlinked verify.sh was not reported as a symlink (rc=$RUN_RC)"
+# A project directory that does not exist is "not run" (3), not a pass
+( cd "$tmp" && env CLAUDE_PROJECT_DIR="$tmp/nonexistent-dir" CLAUDE_PLUGIN_DATA="$tmp/data" bash "$hook" run >"$tmp/run.out" 2>"$tmp/run.err" </dev/null ); RUN_RC=$?
+[ "$RUN_RC" = 3 ] || ng "run: a missing project directory exited $RUN_RC, not 3"
 repo="$git_repo"
 
 if [ "$fail" = 0 ]; then echo "all $n verify loop checks passed"; fi
