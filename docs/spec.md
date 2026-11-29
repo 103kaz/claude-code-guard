@@ -29,7 +29,7 @@ claude-code-guard/
 │   ├── guard-chain.sh      # PreToolUse(Bash): sandbox の除外コマンドに連結したコマンドを止める
 │   ├── guard-pr-title.sh   # PreToolUse(Bash): gh pr のタイトルが必須のプレフィックスで始まらないとき止める (pr_title_prefixes)
 │   ├── fmt-terraform.sh    # PostToolUse(Edit|Write): .tf を整形
-│   ├── verify-loop.sh      # UserPromptSubmit と Stop
+│   ├── verify-loop.sh      # SessionStart (start)、UserPromptSubmit (mark)、Stop
 │   ├── trust-verify.sh     # 利用者が実行する: verify.sh の内容 (SHA-256) を承認する
 │   ├── check-enabled.sh    # 利用者の settings に登録する SessionStart: プロジェクトの settings が code-guard を外していれば警告する
 │   ├── check-deps.sh       # SessionStart: jq / perl が無いときだけ知らせる (止めない)
@@ -174,7 +174,8 @@ Glob はファイル名を返すだけなので対象にしない。
 | 項目 | 仕様 |
 |---|---|
 | 走る条件 | プロジェクトに `.claude/verify.sh` があり、回の始め (UserPromptSubmit) から作業ツリーが変わっている (回の中のコミットを含む) |
-| `verify.sh` が無いとき | 検証はしない。回の始めから作業ツリーが変わっているときだけ、`systemMessage` で「検証ループが動いていない、`/code-guard:setup-verify` で作れる」と知らせる (セッションにつき 1 回。変わっていない回、読むだけの回では出さない。jq が無いときと、出した記録を書けないときも出さない)。`userConfig` の `verify_missing_notice` を `false` にすると出さない |
+| `verify.sh` が無いとき | 検証はしない。git のプロジェクトでセッションを開いた時 (SessionStart、`verify-loop.sh start`) に、`systemMessage` で「何も検証されない、`/code-guard:setup-verify` で作れる」と知らせる。git の外では、回の始めから作業ツリーが変わっているときだけ Stop で同じことを知らせる。どちらもセッションにつき 1 回 (記録は共通なので、開始時に出したら Stop では出さない。jq が無いときと、出した記録を書けないときも出さない)。`userConfig` の `verify_missing_notice` を `false` にすると出さない |
+| 承認されていないとき | 開始時にも知らせる (同じ内容につき 1 回。Stop と記録を共有する) |
 | 変わったかの判定 | HEAD、追跡中のファイルの差分、追跡外のファイルの名前と中身をまとめた指紋で比べる。コミットがまだ無いリポジトリでは、HEAD との差分の代わりに index と作業ツリーの差分を使う。git の外では、回の始めに置いた印のファイルより後に変わったファイルがあるか、ファイルの一覧 (名前の変更と削除) が変わったかで決める |
 | 失敗したとき | exit 2 で止め、出力の末尾 80 行を Claude に返す |
 | やり直しの回数 | `userConfig` の `verify_max_retry` (既定 3)。最後の回では、直せなければ報告して終えるよう伝える。超えたらユーザーに systemMessage で知らせて通す |
@@ -211,7 +212,7 @@ Claude が設定を書き換えてガードを緩めることを防ぐため、`
 
 `enabledPlugins` は `pluginConfigs` と違い、プロジェクトの `.claude/settings.json` とローカルの `.claude/settings.local.json` からも読まれ、ユーザーの settings より優先される。そのため、リポジトリの settings に `"code-guard@claude-code-guard": false` があると、ガードは外れる。Claude による書き換えは、ファイルのツールのガード (`.claude/settings*` の Edit は ask) と中核のルール (Bash での書き換えは block) で止まる。クローンした時点で入っている設定は止められない。
 
-無効にされたプラグインはフックを一つも動かさないので、プラグイン自身は気づけない。知るための手段として、プラグインの外 (利用者の `~/.claude/settings.json`) に SessionStart のフックとして登録する `scripts/check-enabled.sh` を置く。カレントのプロジェクトの `.claude/settings.json` と `.claude/settings.local.json` を読み、`enabledPlugins` で `code-guard@…` が `false` なら、`systemMessage` (利用者向け) と `additionalContext` (Claude 向け) で警告する。止めない。`disableAllHooks: true` も同じ穴なので、警告する。`jq` が要り、壊れた JSON は黙って通す (Claude Code が無視するものとして)。managed settings など、その 2 つ以外の場所での無効化は見ない。登録は利用者が行う (Claude の `~/.claude` への書き込みは止まる)。上書きされないようにするには `enabledPlugins` を managed settings に置く。
+無効にされたプラグインはフックを一つも動かさないので、プラグイン自身は気づけない。知るための手段として、プラグインの外 (利用者の `~/.claude/settings.json`) に SessionStart のフックとして登録する `scripts/check-enabled.sh` を置く。カレントのプロジェクトの `.claude/settings.json` と `.claude/settings.local.json` を読み、`enabledPlugins` で `code-guard@…` が `false` で、かつ利用者の settings とプロジェクトの settings をキーごとに重ねた結果に有効な `code-guard@…` が他に無ければ (別の id で入れた code-guard が動いていれば黙る)、`systemMessage` (利用者向け) と `additionalContext` (Claude 向け) で警告する。止めない。`disableAllHooks: true` も同じ穴なので、警告する。`jq` が要り、壊れた JSON は黙って通す (Claude Code が無視するものとして)。managed settings など、その 2 つ以外の場所での無効化は見ない。登録は利用者が行う (Claude の `~/.claude` への書き込みは止まる)。上書きされないようにするには `enabledPlugins` を managed settings に置く。
 
 ## 配布
 

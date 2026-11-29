@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+- The user is told when a session opens in a git project that `.claude/verify.sh` is missing or not approved, so nothing is verified (new SessionStart hook `verify-loop.sh start`). Before, the notice came only at the end of a turn that changed files, so a session that only reviews never said it verified nothing. The records are shared with the Stop hook, so one session does not hear the same notice twice; `verify_missing_notice` still turns off the missing-script notice.
+- `check-enabled.sh` no longer warns when a project switches off one `code-guard@...` id while another is enabled in the user's settings. It merges the user's and the project's `enabledPlugins` per key before it judges.
+
 ## 0.6.0 (2026-11-07)
 
 - New: `gitleaks dir`, `gitleaks directory`, `gitleaks file` and `gitleaks detect --no-git` are blocked. They read every file under the path, gitignored secrets (`.env`, keys) included. The message says to use `gitleaks git --redact`, which scans commits only.

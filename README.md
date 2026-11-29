@@ -93,7 +93,7 @@ On by default. Turn one off when its policy does not fit how you work. Secret re
 
 ## Verify loop
 
-When files changed during a turn and the project has `.claude/verify.sh`, the Stop hook runs it. On failure the last 80 lines of output go back to Claude (exit 2). After `verify_max_retry` failures in one turn (default 3) the user is told and the stop passes. With no `.claude/verify.sh` the loop does not run; if files changed, the user is told once per session that it can be created with `/code-guard:setup-verify` (turn off with `verify_missing_notice`).
+When files changed during a turn and the project has `.claude/verify.sh`, the Stop hook runs it. On failure the last 80 lines of output go back to Claude (exit 2). After `verify_max_retry` failures in one turn (default 3) the user is told and the stop passes. With no `.claude/verify.sh` the loop does not run. The user is told when a session opens in a git project (once per session) that nothing is verified and that the script can be created with `/code-guard:setup-verify`; a script that is not approved gets the same notice (turn the missing-script notice off with `verify_missing_notice`). A session that only reviews and changes no file therefore still says it verified nothing.
 
 "Changed" compares a fingerprint of HEAD, the tracked diff and the untracked files against the one taken when the prompt was submitted, so changes that were already there do not trigger it. Outside git, a file modified, renamed or deleted after the prompt was submitted counts.
 
@@ -136,14 +136,14 @@ Change them in the `/plugin` settings screen. They are read from user and manage
 | `confirm_push` | `false` | ask before pushing a work branch |
 | `pr_title_prefixes` | empty (off) | prefixes a `gh pr create` / `gh pr edit` title must start with (`feat`, `fix`, ...) |
 | `pack_github` / `pack_terraform` / `pack_gcp` / `pack_cloudflare` | `true` | enable the pack |
-| `verify_missing_notice` | `true` | tell once per session when files changed and `.claude/verify.sh` is missing |
+| `verify_missing_notice` | `true` | tell once per session, when a session opens in a git project or when files changed, that `.claude/verify.sh` is missing |
 | `verify_max_retry` | `3` | verify loop retries per turn (1-10) |
 
 Per-project overrides are not supported.
 
 ## When a repository switches the plugin off
 
-`enabledPlugins` in a project's `.claude/settings.json` or `.claude/settings.local.json` overrides your settings, and a plugin that is switched off runs no hooks, so code-guard cannot warn about it from the inside. To be told, register `scripts/check-enabled.sh` as a SessionStart hook in your own settings (outside the plugin). It prints a warning only when a project settings file sets a `code-guard@...` entry to `false`, and never blocks.
+`enabledPlugins` in a project's `.claude/settings.json` or `.claude/settings.local.json` overrides your settings, and a plugin that is switched off runs no hooks, so code-guard cannot warn about it from the inside. To be told, register `scripts/check-enabled.sh` as a SessionStart hook in your own settings (outside the plugin). It prints a warning only when a project settings file sets a `code-guard@...` entry to `false` and no other `code-guard@...` entry is enabled after your settings and the project's are merged, and never blocks.
 
 Copy `scripts/check-enabled.sh` to `~/.claude/hooks/code-guard-check-enabled.sh`, then add this to `~/.claude/settings.json`:
 

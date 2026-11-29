@@ -74,6 +74,25 @@ run_hook mn5 mark; echo e >>"$repo/a.txt"; run_hook mn5
 chmod 755 "$state"
 rm -f "$repo/a.txt"
 
+# SessionStart (start): with no .claude/verify.sh the user is told at once, with no change in the tree, once per session
+run_hook st1 start
+[ "$RC" = 0 ] && grep -q 'systemMessage' <<<"$OUT" && grep -q 'setup-verify' <<<"$OUT" || ng "start: no notice about the missing verify.sh (rc=$RC out=$OUT)"
+run_hook st1 start; [ -z "$OUT" ] || ng "start: the missing notice came twice"
+echo a >"$repo/a.txt"; run_hook st1 mark; echo b >>"$repo/a.txt"; run_hook st1
+[ -z "$OUT" ] || ng "start: the Stop hook said the missing notice again in the same session"
+rm -f "$repo/a.txt"
+EXTRA_ENV="CLAUDE_PLUGIN_OPTION_VERIFY_MISSING_NOTICE=false"
+run_hook st2 start; [ "$RC" = 0 ] && [ -z "$OUT" ] || ng "start: verify_missing_notice=false still said something"
+EXTRA_ENV=""
+
+set_verify_untrusted 'exit 0'
+run_hook st3 start
+[ "$RC" = 0 ] && grep -q 'not been approved' <<<"$OUT" || ng "start: no notice for a verify.sh that is not approved (out=$OUT)"
+run_hook st3 start; [ -z "$OUT" ] || ng "start: the not-approved notice came twice for the same content"
+trust_verify
+run_hook st4 start; [ "$RC" = 0 ] && [ -z "$OUT" ] || ng "start: said something about an approved verify.sh (out=$OUT)"
+rm -f "$repo/.claude/verify.sh"
+
 set_verify 'exit 1'
 commit_all verify
 

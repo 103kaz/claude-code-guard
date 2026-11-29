@@ -13,7 +13,7 @@ ng() { echo "FAIL: $1"; fail=1; }
 # run <project dir>: result goes to RC / OUT / ERR
 run() {
   n=$((n + 1))
-  OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$hook" 2>"$tmp/err" </dev/null)"
+  OUT="$(CLAUDE_CONFIG_DIR="$tmp/cfg" CLAUDE_PROJECT_DIR="$1" bash "$hook" 2>"$tmp/err" </dev/null)"
   RC=$?
   ERR="$(cat "$tmp/err")"
 }
@@ -51,6 +51,16 @@ proj similar settings.json '{"enabledPlugins":{"code-guard-extra@x":false}}'
 run "$tmp/similar"; quiet "matched a plugin whose name only starts with code-guard"
 proj noplugins settings.json '{"permissions":{}}'
 run "$tmp/noplugins"; quiet "spoke without enabledPlugins"
+
+# The project switches off one code-guard id while the user enabled another: it still runs, so stay silent
+mkdir -p "$tmp/cfg"
+printf '%s\n' '{"enabledPlugins":{"code-guard@claude-code-workflow":true}}' >"$tmp/cfg/settings.json"
+proj otherid settings.local.json '{"enabledPlugins":{"code-guard@claude-code-guard":false}}'
+run "$tmp/otherid"; quiet "warned although another code-guard id is enabled by the user"
+# ...but the project switching off the id the user enabled is a warning
+proj sameid settings.local.json '{"enabledPlugins":{"code-guard@claude-code-workflow":false}}'
+run "$tmp/sameid"; warns "project switches off the id the user enabled"
+rm -f "$tmp/cfg/settings.json"
 
 # Unreadable settings: silent (this is a warning aid, not a guard)
 proj broken settings.json '{not json'
