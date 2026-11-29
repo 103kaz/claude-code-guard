@@ -1,5 +1,6 @@
 #!/bin/bash
 # code-guard: verify loop. Called from two hooks.
+#   verify-loop.sh start  SessionStart: say at once when nothing will be verified (no verify.sh, or one not approved)
 #   verify-loop.sh mark   UserPromptSubmit: record the working tree state at the start of the turn and reset the failure count
 #   verify-loop.sh        Stop: when the tree changed since the start of the turn, run the project's .claude/verify.sh.
 #                         On failure, exit 2 with the output on stderr so Claude fixes it
@@ -75,14 +76,60 @@ fi
 
 verify="$root/.claude/verify.sh"
 
+# A verify.sh from a cloned repository is someone else's code: run it only while its content is the one the user approved
+# (scripts/trust-verify.sh). Otherwise skip it and tell the user how to approve, once per session
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/verify-trust.sh
+. "$script_dir/lib/verify-trust.sh" || exit 0
+
+# tell_not_approved: the notice that .claude/verify.sh was not run. Said once per session for the same content; a different
+# content (an edit, a pull) is said again, so a skipped check is not mistaken for a pass
+tell_not_approved() {
+  local notice_file="$state_dir/$key.notice" now
+  now="$(verify_sha "$verify")"
+  [ -n "$now" ] || now="unreadable"
+  [ "$(cat "$notice_file" 2>/dev/null)" != "$now" ] || return 0
+  printf '%s' "$now" >"$notice_file" 2>/dev/null
+  if [ -L "$verify" ]; then
+    system_message "code-guard: .claude/verify.sh was not run: it is a symlink, which is never approved. Make it a regular file."
+  elif ! command -v perl >/dev/null 2>&1; then
+    system_message "code-guard: .claude/verify.sh was not run: perl is needed to check its approval and was not found."
+  else
+    system_message "code-guard: .claude/verify.sh was not run because its content has not been approved. Read it, then approve it yourself in a terminal: bash \"$script_dir/trust-verify.sh\" \"$root\""
+  fi
+}
+
+missing_notice_off() {
+  case "$(printf '%s' "${CLAUDE_PLUGIN_OPTION_VERIFY_MISSING_NOTICE:-}" | tr '[:upper:]' '[:lower:]')" in
+    false|0|no|off) return 0 ;;
+  esac
+  return 1
+}
+
+# SessionStart: tell the user at once, before any work, when nothing will be verified in this git project (no
+# .claude/verify.sh, or one that is not approved). Without this the user hears of it only after files changed, so a
+# session that only reviews (the review loop changes nothing) never says that it verified nothing. The records are the
+# ones the Stop hook uses, so the Stop hook does not say it again in this session
+if [ "$mode" = start ]; then
+  in_git && command -v jq >/dev/null || exit 0
+  if [ ! -f "$verify" ]; then
+    ! missing_notice_off || exit 0
+    missing_file="$state_dir/$key.missing"
+    [ ! -e "$missing_file" ] || exit 0
+    { : >"$missing_file"; } 2>/dev/null || exit 0
+    system_message "code-guard: .claude/verify.sh is missing in this project, so nothing is verified. Create it with /code-guard:setup-verify (turn this notice off with the verify_missing_notice setting)."
+  elif ! verify_trusted "$root" "$verify"; then
+    tell_not_approved
+  fi
+  exit 0
+fi
+
 # No .claude/verify.sh: the loop is off. Leave early (before the change check, which costs a fingerprint) when the notice
 # is switched off, cannot be shown (without jq a notice would only reach stderr, which nobody sees on a passing stop)
 # or was already shown in this session
 missing_notice=0
 if [ ! -f "$verify" ]; then
-  case "$(printf '%s' "${CLAUDE_PLUGIN_OPTION_VERIFY_MISSING_NOTICE:-}" | tr '[:upper:]' '[:lower:]')" in
-    false|0|no|off) exit 0 ;;
-  esac
+  ! missing_notice_off || exit 0
   command -v jq >/dev/null || exit 0
   missing_file="$state_dir/$key.missing"
   [ -e "$missing_file" ] && exit 0
@@ -110,26 +157,8 @@ if [ "$missing_notice" = 1 ]; then
   exit 0
 fi
 
-# A verify.sh from a cloned repository is someone else's code: run it only while its content is the one the user approved
-# (scripts/trust-verify.sh). Otherwise skip it and tell the user how to approve, once per session
-# shellcheck source=lib/verify-trust.sh
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$script_dir/lib/verify-trust.sh" || exit 0
 if ! verify_trusted "$root" "$verify"; then
-  # Said once per session for the same content; a different content (an edit, a pull) is said again, so a skipped check is not mistaken for a pass
-  notice_file="$state_dir/$key.notice"
-  now="$(verify_sha "$verify")"
-  [ -n "$now" ] || now="unreadable"
-  if [ "$(cat "$notice_file" 2>/dev/null)" != "$now" ]; then
-    printf '%s' "$now" >"$notice_file" 2>/dev/null
-    if [ -L "$verify" ]; then
-      system_message "code-guard: .claude/verify.sh was not run: it is a symlink, which is never approved. Make it a regular file."
-    elif ! command -v perl >/dev/null 2>&1; then
-      system_message "code-guard: .claude/verify.sh was not run: perl is needed to check its approval and was not found."
-    else
-      system_message "code-guard: .claude/verify.sh was not run because its content has not been approved. Read it, then approve it yourself in a terminal: bash \"$script_dir/trust-verify.sh\" \"$root\""
-    fi
-  fi
+  tell_not_approved
   exit 0
 fi
 
