@@ -392,4 +392,39 @@ TRANSCRIPT=$transcript check 2 "$others" 'git push --mirror origin2'
 git -C "$others" push -q origin main 2>/dev/null
 git -C "$others" branch v2 late
 check 2 "$others" 'git push origin v2>/dev/null'
+# A lone : (or +:) sends every branch that the remote has too; a branch only here is not sent.
+matching=$work/matching
+git init -q -b main "$matching"
+mcommit() { git -C "$matching" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
+mcommit a
+git init -q --bare "$work/matching.git"
+git -C "$matching" remote add origin "$work/matching.git"
+git -C "$matching" push -q -u origin main 2>/dev/null
+git -C "$matching" switch -q -c localonly
+mcommit b
+git -C "$matching" switch -q main
+check 0 "$matching" 'git push origin :'
+git -C "$matching" switch -q -c feat main
+git -C "$matching" push -q origin feat 2>/dev/null
+mcommit c
+git -C "$matching" switch -q main
+check 2 "$matching" 'git push origin :'
+check 2 "$matching" 'git push origin +:'
+# The word after an option that takes a value is that value, not a ref.
+check 0 "$matching" 'git push origin main -o feat'
+check 0 "$matching" 'git push origin main -o "feat"'
+check 0 "$matching" 'git push origin main -qo feat'
+check 0 "$matching" 'git push origin main --push-option feat'
+check 0 "$matching" 'git push --repo feat main'
+check 2 "$matching" 'git push -o "a b" feat'
+check 2 "$matching" 'git push origin -o "" feat'
+check 2 "$matching" "git push origin -o '' feat"
+check 2 "$matching" 'git push -ofoo feat'
+check 2 "$matching" 'git push --push-option=x feat'
+# A quoted # starts a branch name, not a comment.
+git -C "$matching" branch '#hash' localonly
+check 2 "$matching" "git push origin '#hash'"
+check 2 "$matching" 'git push origin "#hash:other"'
+check 0 "$matching" "git push origin main # '#hash'"
+check 0 "$matching" 'git push origin main -o "#hash"'
 exit $fail

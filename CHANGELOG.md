@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: the pre-push hook let a push of another branch through without a review when upstream already had HEAD (`git push origin feat` or `git push --all` from an up-to-date `main`). Commits that the push names and no remote-tracking ref has are now judged, a new commit on such a branch asks again, and the block message says to switch to that branch for the review. The grace for fix commits does not apply to such a push. Still not read: refs given by a wildcard or a variable, refs that only the git config adds (`push.default=matching`, `remote.<name>.push`) and abbreviated options.
+- Fixed: the pre-push hook let a push of another branch through without a review when upstream already had HEAD (`git push origin feat` or `git push --all` from an up-to-date `main`). Commits that the push names (`--all`, and a lone `:` for the branches a remote has under the same name, included) and no remote-tracking ref has are now judged, a new commit on such a branch asks again, and the block message says to switch to that branch for the review. The grace for fix commits does not apply to such a push. Still not read: refs given by a wildcard or a variable, refs that only the git config adds (`push.default=matching`, `remote.<name>.push`) and abbreviated options.
 
 ## 0.8.0 (2026-11-29)
 

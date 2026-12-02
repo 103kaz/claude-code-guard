@@ -169,19 +169,35 @@ resolve() {
 
 # other_commits <directory> <segment>: the commits other than HEAD that the words of the segment name
 # and that no remote-tracking ref has yet, one per line. --all, --mirror and --branches name every branch.
-# A word that is not a ref (an option, the remote, a wildcard, a variable) is passed over.
+# A lone : (or +:) names every branch that some remote has under the same name. The value of an option
+# (-o x) is passed over, as is a word that is not a ref (an option, the remote, a wildcard, a variable).
 other_commits() {
-  local dir=$1 head word commit
+  local dir=$1 head word commit branch value=0
   head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
-  # Before splitting: unquote quoted words, drop quoted values that hold spaces (no ref does),
-  # then comments and redirections with their targets.
+  # Before splitting: spell out a quoted word that starts with # (a branch, not a comment), unquote
+  # the other quoted words, turn empty values and ones that hold
+  # spaces (no ref does) into -, then drop comments and redirections with their targets.
   for word in $(printf '%s' "$2" | sed -E \
-    -e "s/\"([^\"[:space:]]*)\"/\1/g" -e "s/'([^'[:space:]]*)'/\1/g" \
-    -e "s/\"[^\"]*\"/ /g" -e "s/'[^']*'/ /g" \
+    -e "s/\"(#[^\"[:space:]]*)\"/refs\/heads\/\1/g" -e "s/'(#[^'[:space:]]*)'/refs\/heads\/\1/g" \
+    -e "s/\"([^\"[:space:]]+)\"/\1/g" -e "s/'([^'[:space:]]+)'/\1/g" \
+    -e "s/\"[^\"]*\"/-/g" -e "s/'[^']*'/-/g" \
     -e 's/(^|[[:space:]])#.*//' \
     -e 's/(^|[[:space:]])[0-9]+([<>])/\1\2/g' \
     -e 's/[<>]+[[:space:]]*[^[:space:]<>]*/ /g' | tr -d '()`'); do
+    if [ "$value" = 1 ]; then value=0; continue; fi
     case $word in
+      -o | -[dfnquv46]o | -[dfnquv46][dfnquv46]o | --push-option | --repo | --receive-pack | --exec | --recurse-submodules)
+        value=1
+        continue
+        ;;
+      : | +:)
+        git -C "$dir" for-each-ref --format='%(refname:lstrip=2)' refs/heads/ 2>/dev/null |
+          while IFS= read -r branch; do
+            [ -z "$(git -C "$dir" for-each-ref --count=1 "refs/remotes/*/$branch" 2>/dev/null)" ] ||
+              printf 'refs/heads/%s\n' "$branch"
+          done
+        continue
+        ;;
       --all | --mirror | --branches)
         git -C "$dir" for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null
         continue
