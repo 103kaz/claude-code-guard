@@ -340,4 +340,31 @@ if [ -e "$work/data/verify/old.count" ]; then echo "ok   cleanup leaves the veri
 if [ -n "$(ls "$work/data/pre-push" 2>/dev/null)" ]; then echo "ok   record under CLAUDE_PLUGIN_DATA/pre-push"; else echo "FAIL record not under pre-push"; fail=1; fi
 # The block message names this plugin's skills only.
 if block_text | grep -q 'code-loops'; then echo "FAIL message mentions code-loops"; fail=1; else echo "ok   message has no code-loops"; fi
+
+# A push of another branch than the checked-out one is judged although upstream already has HEAD.
+others=$work/others
+git init -q -b main "$others"
+ocommit() { git -C "$others" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
+ocommit a
+git init -q --bare "$work/others.git"
+git -C "$others" remote add origin "$work/others.git"
+git -C "$others" push -q -u origin main 2>/dev/null
+git -C "$others" branch pushed
+git -C "$others" switch -q -c feat
+ocommit b
+git -C "$others" switch -q main
+check 0 "$others" 'git push'
+check 0 "$others" 'git push origin pushed'
+check 2 "$others" 'git push origin feat'
+check 0 "$others" 'git push origin feat'
+check 2 "$others" 'git push origin "feat:other"'
+check 2 "$others" 'git push origin +refs/heads/feat'
+check 2 "$others" 'git push --all origin'
+check 0 "$others" 'git push --all origin'
+# A new commit on that branch asks again although HEAD did not move.
+git -C "$others" switch -q feat
+ocommit c
+git -C "$others" switch -q main
+check 2 "$others" 'git push origin feat'
+check 2 "$others" 'git push --all origin'
 exit $fail
