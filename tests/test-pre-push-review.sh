@@ -388,4 +388,8 @@ git -C "$others" switch -q -c late
 ocommit l1
 git -C "$others" switch -q main
 TRANSCRIPT=$transcript check 2 "$others" 'git push --mirror origin2'
+# Digits at the end of a branch name are not the file descriptor of a redirection.
+git -C "$others" push -q origin main 2>/dev/null
+git -C "$others" branch v2 late
+check 2 "$others" 'git push origin v2>/dev/null'
 exit $fail

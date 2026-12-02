@@ -179,7 +179,8 @@ other_commits() {
     -e "s/\"([^\"[:space:]]*)\"/\1/g" -e "s/'([^'[:space:]]*)'/\1/g" \
     -e "s/\"[^\"]*\"/ /g" -e "s/'[^']*'/ /g" \
     -e 's/(^|[[:space:]])#.*//' \
-    -e 's/[0-9]*[<>]+[[:space:]]*[^[:space:]<>]*/ /g' | tr -d '()`'); do
+    -e 's/(^|[[:space:]])[0-9]+([<>])/\1\2/g' \
+    -e 's/[<>]+[[:space:]]*[^[:space:]<>]*/ /g' | tr -d '()`'); do
     case $word in
       --all | --mirror | --branches)
         git -C "$dir" for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null
