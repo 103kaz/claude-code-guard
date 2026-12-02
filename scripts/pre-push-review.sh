@@ -12,7 +12,9 @@
 # other work committed later counts too). After that a new commit, or a different
 # push of the same commit, asks again. Every push on the command line is judged,
 # not only the first. A commit of another branch that the push names (or --all) is judged too,
-# although upstream already has HEAD; refs given by a wildcard or a variable are not read.
+# although upstream already has HEAD, and the grace for fix commits does not apply to such a push.
+# Not read: refs given by a wildcard or a variable, refs that only the git config adds
+# (push.default=matching, remote.<name>.push) and abbreviated options (--al).
 # The body of a heredoc is skipped (needs jq: without it the line breaks are lost and the body is read as commands).
 # It fails open: anything it cannot judge (unknown directory, no way to record
 # the attempt) lets the command run.
@@ -171,7 +173,13 @@ resolve() {
 other_commits() {
   local dir=$1 head word commit
   head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
-  for word in $(printf '%s' "$2" | tr -d "\"'()\`"); do
+  # Before splitting: unquote quoted words, drop quoted values that hold spaces (no ref does),
+  # then comments and redirections with their targets.
+  for word in $(printf '%s' "$2" | sed -E \
+    -e "s/\"([^\"[:space:]]*)\"/\1/g" -e "s/'([^'[:space:]]*)'/\1/g" \
+    -e "s/\"[^\"]*\"/ /g" -e "s/'[^']*'/ /g" \
+    -e 's/(^|[[:space:]])#.*//' \
+    -e 's/[0-9]*[<>]+[[:space:]]*[^[:space:]<>]*/ /g' | tr -d '()`'); do
     case $word in
       --all | --mirror | --branches)
         git -C "$dir" for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null
@@ -228,7 +236,8 @@ judge() {
   # A blocked HEAD that a remote-tracking ref already has was pushed some other way (another push
   # word, a terminal), so its block is over.
   followed=0
-  if [ -e "$last" ]; then
+  # No grace while another branch's commits are sent: the review loop did not read them.
+  if [ -z "$others" ] && [ -e "$last" ]; then
     blocked_record=$(cat "$last" 2>/dev/null)
     blocked_head=${blocked_record%% *} record=''
     case $blocked_record in *' '*) record=${blocked_record#* } ;; esac
@@ -372,7 +381,7 @@ If the loop leaves changes uncommitted, tell the user to commit them first; in t
 EOF
   fi
   if [ "${names_others:-0}" = 1 ]; then
-    echo "The push also sends commits of a branch that is not checked out. The review loop reads the checked-out branch: switch to that branch and run it there." >&2
+    echo "The push also sends commits of a branch that is not checked out. The review loop reads the checked-out branch: switch to that branch first and run the same git push there; it asks for the review on that branch." >&2
   fi
   if [ "${no_verify:-0}" = 1 ]; then
     echo "There is no .claude/verify.sh, so nothing is verified. Create it with /code-guard:setup-verify." >&2

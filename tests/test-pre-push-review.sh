@@ -372,4 +372,20 @@ check 2 "$others" '(git push origin feat)'
 # shellcheck disable=SC2016 # the backticks are for the hook to see
 check 2 "$others" 'echo `git push -q origin feat`'
 NOJQ=1 check 2 "$others" 'git push -v origin feat'
+# A redirection attached to the ref is not part of it; comments, option values and redirection targets are not refs.
+check 2 "$others" 'git push origin feat>/dev/null'
+check 0 "$others" 'git push origin main # later feat'
+check 0 "$others" 'git push origin main -o "note about feat"'
+check 0 "$others" 'git push origin main > feat'
+check 2 "$others" 'git push "origin" feat "--no-progress"'
+# The grace for fix commits does not cover another branch's commits that came after the block.
+ocommit m1
+printf '%s\n' '{"type":"user"}' '{"type":"assistant"}' >"$transcript"
+TRANSCRIPT=$transcript check 2 "$others" 'git push --mirror origin2'
+review
+ocommit m2
+git -C "$others" switch -q -c late
+ocommit l1
+git -C "$others" switch -q main
+TRANSCRIPT=$transcript check 2 "$others" 'git push --mirror origin2'
 exit $fail
