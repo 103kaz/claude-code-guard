@@ -11,7 +11,10 @@
 # commits are not inspected and the grace has no time limit until used (a merge or
 # other work committed later counts too). After that a new commit, or a different
 # push of the same commit, asks again. Every push on the command line is judged,
-# not only the first.
+# not only the first. A commit of another branch that the push names (or --all) is judged too,
+# although upstream already has HEAD, and the grace for fix commits does not apply to such a push.
+# Not read: refs given by a wildcard or a variable, refs that only the git config adds
+# (push.default=matching, remote.<name>.push) and abbreviated options (--al).
 # The body of a heredoc is skipped (needs jq: without it the line breaks are lost and the body is read as commands).
 # It fails open: anything it cannot judge (unknown directory, no way to record
 # the attempt) lets the command run.
@@ -164,21 +167,70 @@ resolve() {
   esac
 }
 
-# judge <directory> <push words>: block once per (repository, HEAD, push words).
+# other_commits <directory> <segment>: the commits other than HEAD that the words of the segment name
+# and that no remote-tracking ref has yet, one per line. --all, --mirror and --branches name every branch.
+# A lone : (or +:) names every branch that some remote has under the same name. The value of an option
+# (-o x) is passed over, as is a word that is not a ref (an option, the remote, a wildcard, a variable).
+other_commits() {
+  local dir=$1 head word commit branch value=0
+  head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
+  # Before splitting: spell out a quoted word that starts with # (a branch, not a comment), unquote
+  # the other quoted words, turn empty values and ones that hold
+  # spaces (no ref does) into -, then drop comments and redirections with their targets.
+  for word in $(printf '%s' "$2" | sed -E \
+    -e "s/\"(#[^\"[:space:]]*)\"/refs\/heads\/\1/g" -e "s/'(#[^'[:space:]]*)'/refs\/heads\/\1/g" \
+    -e "s/\"([^\"[:space:]]+)\"/\1/g" -e "s/'([^'[:space:]]+)'/\1/g" \
+    -e "s/\"[^\"]*\"/-/g" -e "s/'[^']*'/-/g" \
+    -e 's/(^|[[:space:]])#.*//' \
+    -e 's/(^|[[:space:]])[0-9]+([<>])/\1\2/g' \
+    -e 's/[<>]+[[:space:]]*[^[:space:]<>]*/ /g' | tr -d '()`'); do
+    if [ "$value" = 1 ]; then value=0; continue; fi
+    case $word in
+      -o | -[dfnquv46]o | -[dfnquv46][dfnquv46]o | --push-option | --repo | --receive-pack | --exec | --recurse-submodules)
+        value=1
+        continue
+        ;;
+      : | +:)
+        git -C "$dir" for-each-ref --format='%(refname:lstrip=2)' refs/heads/ 2>/dev/null |
+          while IFS= read -r branch; do
+            [ -z "$(git -C "$dir" for-each-ref --count=1 "refs/remotes/*/$branch" 2>/dev/null)" ] ||
+              printf 'refs/heads/%s\n' "$branch"
+          done
+        continue
+        ;;
+      --all | --mirror | --branches)
+        git -C "$dir" for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null
+        continue
+        ;;
+      -*) continue ;;
+    esac
+    word=${word#+}
+    printf '%s\n' "${word%%:*}"
+  done | while IFS= read -r word; do
+    [ -n "$word" ] || continue
+    commit=$(git -C "$dir" rev-parse --verify -q "$word^{commit}" 2>/dev/null) || continue
+    [ "$commit" != "$head" ] || continue
+    [ -n "$(git -C "$dir" rev-list -n 1 "$commit" --not --remotes 2>/dev/null)" ] || continue
+    printf '%s\n' "$commit"
+  done | sort -u
+}
+
+# judge <directory> <push words> <other commits>: block once per (repository, HEAD, push words, other commits).
 judge() {
-  local dir=$1 words=$2 head top state_dir key marker
+  local dir=$1 words=$2 others=$3 head top state_dir key marker
   git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
   head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
   top=$(git -C "$dir" rev-parse --show-toplevel)
 
-  # Nothing new to push (upstream already has HEAD).
-  if git -C "$dir" rev-parse --verify -q '@{u}' >/dev/null 2>&1 &&
+  # Nothing new to push (upstream already has HEAD, and no other commit is named).
+  if [ -z "$others" ] && git -C "$dir" rev-parse --verify -q '@{u}' >/dev/null 2>&1 &&
     [ "$(git -C "$dir" rev-list --count '@{u}..HEAD')" = 0 ]; then
     return 0
   fi
 
   state_dir=${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/data/code-guard}/pre-push
-  key=$(record_name "$top $head $words")
+  # A new commit on a named branch asks again although HEAD did not move.
+  key=$(record_name "$top $head $words${others:+ $others}")
   [ -n "$key" ] || return 0
   marker=$state_dir/$key
   # The last block of this push on this branch (same repository, branch and push words), with the
@@ -201,7 +253,8 @@ judge() {
   # A blocked HEAD that a remote-tracking ref already has was pushed some other way (another push
   # word, a terminal), so its block is over.
   followed=0
-  if [ -e "$last" ]; then
+  # No grace while another branch's commits are sent: the review loop did not read them.
+  if [ -z "$others" ] && [ -e "$last" ]; then
     blocked_record=$(cat "$last" 2>/dev/null)
     blocked_head=${blocked_record%% *} record=''
     case $blocked_record in *' '*) record=${blocked_record#* } ;; esac
@@ -321,7 +374,12 @@ EOF
   # The record is made from the whole segment (not the masked words, which hide what is inside quotes),
   # with its spacing collapsed (unquoted on purpose).
   # shellcheck disable=SC2086,SC2116
-  judge "$dir" "$(echo $segment)" || blocked=1
+  others=$(other_commits "$dir" "$segment" | tr '\n' ' ')
+  # shellcheck disable=SC2086,SC2116
+  if ! judge "$dir" "$(echo $segment)" "$others"; then
+    blocked=1
+    [ -z "$others" ] || names_others=1
+  fi
 done <<EOF
 $segments
 EOF
@@ -338,6 +396,9 @@ Blocked once: this commit has not been through the review loop.
 Run /code-guard:review-loop on the branch, fix what it finds, then run the same git push again.
 If the loop leaves changes uncommitted, tell the user to commit them first; in this session, the same push of those commits on top of this one then goes through once.
 EOF
+  fi
+  if [ "${names_others:-0}" = 1 ]; then
+    echo "The push also sends commits of a branch that is not checked out. The review loop reads the checked-out branch: switch to that branch first and run the same git push there; it asks for the review on that branch." >&2
   fi
   if [ "${no_verify:-0}" = 1 ]; then
     echo "There is no .claude/verify.sh, so nothing is verified. Create it with /code-guard:setup-verify." >&2

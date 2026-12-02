@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the pre-push hook let a push of another branch through without a review when upstream already had HEAD (`git push origin feat` or `git push --all` from an up-to-date `main`). Commits that the push names (`--all`, and a lone `:` for the branches a remote has under the same name, included) and no remote-tracking ref has are now judged, a new commit on such a branch asks again, and the block message says to switch to that branch for the review. The grace for fix commits does not apply to such a push. Still not read: refs given by a wildcard or a variable, refs that only the git config adds (`push.default=matching`, `remote.<name>.push`) and abbreviated options.
+
 ## 0.8.0 (2026-11-29)
 
 - The plugin code-loops (up to 0.3.8) and the layer plugin code-workflow are merged into code-guard; both repositories are closed. The skills are `/code-guard:review-loop` and `/code-guard:doc-code-consistency`, and the hook that blocks the first `git push` of each commit until the review loop has run is `scripts/pre-push-review.sh`, with the option `pre_push_review` (default on, same meaning as in code-loops). To move: uninstall code-loops and code-workflow, install `code-guard@claude-code-guard`, and set the options again for that plugin id.
