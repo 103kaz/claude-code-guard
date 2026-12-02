@@ -171,7 +171,7 @@ resolve() {
 other_commits() {
   local dir=$1 head word commit
   head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
-  for word in $(printf '%s' "$2" | tr -d "\"'"); do
+  for word in $(printf '%s' "$2" | tr -d "\"'()\`"); do
     case $word in
       --all | --mirror | --branches)
         git -C "$dir" for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null

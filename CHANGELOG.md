@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.1
+## Unreleased
 
 - Fixed: the pre-push hook let a push of another branch through without a review when upstream already had HEAD (`git push origin feat` or `git push --all` from an up-to-date `main`). Commits that the push names and no remote-tracking ref has are now judged, a new commit on such a branch asks again, and the block message says to switch to that branch for the review. Refs given by a wildcard or a variable are still not read.
 

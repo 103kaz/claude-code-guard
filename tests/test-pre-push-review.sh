@@ -13,7 +13,7 @@ commit a
 fail=0
 # A PATH without jq, to test the fallback that parses the JSON by hand.
 mkdir "$work/nojq-bin"
-for tool in bash git sed grep cat cut find shasum head mkdir awk wc tail tr; do
+for tool in bash git sed grep cat cut find shasum head mkdir awk wc tail tr sort; do
   ln -s "$(command -v "$tool")" "$work/nojq-bin/$tool"
 done
 # check <expected exit> <cwd> <command>; set NOJQ=1 to run the hook without jq
@@ -367,4 +367,9 @@ ocommit c
 git -C "$others" switch -q main
 check 2 "$others" 'git push origin feat'
 check 2 "$others" 'git push --all origin'
+# A closing paren or backtick is not part of the ref; the same holds without jq.
+check 2 "$others" '(git push origin feat)'
+# shellcheck disable=SC2016 # the backticks are for the hook to see
+check 2 "$others" 'echo `git push -q origin feat`'
+NOJQ=1 check 2 "$others" 'git push -v origin feat'
 exit $fail
