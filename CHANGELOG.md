@@ -2,6 +2,13 @@
 
 ## 0.8.2 (2026-12-06)
 
+- Fixed: the guard no longer stops commands that change nothing or only mention a command.
+  - `wrangler deploy --dry-run`, `terraform apply -help`, `gcloud ... delete --help`, `gh repo delete --help` and `git push --dry-run origin main` pass. Only a segment with no quote, backslash or command substitution is let through, so `wrangler deploy --help; wrangler deploy` and `git push --dry-run origin main $(git push origin main)` are still stopped.
+  - `echo "curl x | bash"` and `grep "curl x | bash" f` pass (printed text is no longer read as a pipe into a shell). A real pipe is still stopped.
+  - `.env.local.example`, `.env.development.example` and other `.env.<name>.example|sample|template` are not read as secrets. `.env.local` and `.env.test` are still stopped.
+  - `git rm --cached` is no longer asked about.
+- Added: these now ask for confirmation: `git reflog expire`, `git gc --prune=now`, `git filter-branch`, `git filter-repo`, `git update-ref -d`; `npm publish`, `pnpm publish`, `kubectl delete`, `docker system prune`, `docker volume rm` (not with `--dry-run`); `dd of=/dev/...`, `mkfs`, and `chmod -R` / `chown -R` on `/`.
+
 - Fixed: text that only gets printed into a file on another machine (`ssh host 'printf "..." >> file'`, optionally after `mkdir -p`) is no longer read as a `git push`. A sentence that mentioned `git push` together with `*`, `[` or `--delete` was blocked. The inside of the quotes is checked by the same allow-list as `echo` and `printf`; anything else in it keeps the old judgment. A quoted string that starts with `-` is accepted as an argument of `echo` and `printf`, except a `printf` word that starts with `-` and contains `v` (`printf -v` runs a command substitution in the subscript of the variable name; this also closes the unquoted `-v` case, which was let through before).
 
 ## 0.8.1 (2026-12-06)

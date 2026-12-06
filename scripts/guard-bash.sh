@@ -89,6 +89,9 @@ if grep -Eq "${P}(git([[:space:]]+-[^[:space:]]+)*[[:space:]]+(commit|tag)|gh[[:
     | MSGFLAGS="$msg_flags" perl -0pe 'my $dq = qr/"(?:[^"\\\$\x60]|\\.|\$(?!\())*"/; s/(?<=\s)($ENV{MSGFLAGS})([ =])($dq|\x27[^\x27]*\x27)/$1$2""/gs' \
     | perl -0pe 'my $dq = qr/"(?:[^"\\\$\x60]|\\.|\$(?!\())*"/; 1 while s/((?:^|[;&|\n])[ \t]*gh[ \t]+(?:pr|issue)[ \t]+(?:create|edit|comment|review|close)(?:[^;&|"\x27\n]|"(?:[^"\\]|\\.)*"|\x27[^\x27]*\x27)*?[ \t])(-b|-t)([ =])($dq|\x27[^\x27]*\x27)/$1-X$2$3""/s' 2>/dev/null)" || cmd_msg="$cmd"
 fi
+# A segment that only asks for help or a dry run (wrangler deploy --dry-run, terraform apply -help, git push --dry-run) changes
+# nothing, so it is emptied (lib/drop-noop.pl) before the deploy / apply / delete / push rules read the command. A failed run keeps it
+cmd_noop="$(perl "${BASH_SOURCE[0]%/*}/lib/drop-noop.pl" <<<"$cmd_msg" 2>/dev/null)" && cmd_msg="$cmd_noop"
 # cmd_inert: the command with text that is only printed or searched taken out, for the rules that look for a command WORD
 # (terraform apply, wrangler delete, gcloud ... delete, rm -r /, a mutating gh api, secret file names). Message text and
 # heredoc bodies are already gone (cmd_msg); when the whole command is only searches and prints (lib/blank-printed.pl), the
@@ -147,7 +150,7 @@ if grep -Eiq '(^|[^$[:alnum:]_-])[[:alnum:]_-]+\.(pem|key)([[:space:]"'"'"';|&)]
   block "access to secret files (*.tfvars / .env / *.tfstate / *token*.txt / keys) is not allowed"
 fi
 # .env.local / .env.production etc. (.env.example / .sample / .template are allowed) and wrangler .dev.vars
-if grep -Eiq '(^|[/[:space:]"'"'"'<>=:])(\.env\.[A-Za-z0-9._-]+|\.dev\.vars(\.[A-Za-z0-9_-]+)?)([[:space:]"'"'"';|&)]|$)' <<<"$(perl -pe 's/\.env\.(example|sample|template)/.env-ok/gi' <<<"$cmd_msg")"; then
+if grep -Eiq '(^|[/[:space:]"'"'"'<>=:])(\.env\.[A-Za-z0-9._-]+|\.dev\.vars(\.[A-Za-z0-9_-]+)?)([[:space:]"'"'"';|&)]|$)' <<<"$(perl -pe 's/\.env(\.[A-Za-z0-9_-]+)?\.(example|sample|template)\b/.env-ok/gi' <<<"$cmd_msg")"; then
   block "access to secret files (.env.* / .dev.vars) is not allowed"
 fi
 # Globs and brace expansion build a secret name the rules above cannot see (cat .en?, cat .e{n,x}v, --include=*.tfvars).
@@ -567,7 +570,7 @@ if grep -Eq "${P}gh[[:space:]]+api[[:space:]]+graphql([[:space:]]|$)" <<<"$cmd" 
    && grep -Eq "query=[\"']?(\\$|@)" <<<"$cmd"; then
   soft_block "gh api graphql with a query taken from a variable or a file (a mutation cannot be ruled out)"
 fi
-if grep -Eq 'gh([^|;&]*)[[:space:]](secret[[:space:]]+(set|delete)|variable[[:space:]]+delete|repo[[:space:]]+delete|release[[:space:]]+delete)' <<<"$cmd"; then
+if grep -Eq 'gh([^|;&]*)[[:space:]](secret[[:space:]]+(set|delete)|variable[[:space:]]+delete|repo[[:space:]]+delete|release[[:space:]]+delete)' <<<"$cmd_inert"; then
   block "changing GitHub secrets and deleting repos / releases are not allowed"
 fi
 # Visibility can make a private repository public (gh api to the same setting is not allowed either)
@@ -680,9 +683,9 @@ fi
 #   - an interpreter later that reads its program from stdin (no arguments, or -). curl | jq | perl -ne '...' reads data
 PIPE_WRAP="((sudo|env|command|exec|nohup|nice)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)*([^[:space:]|;&]*/)?"
 PIPE_INTERP="(python[0-9.]*|perl|ruby|node|deno|bun|php|lua|osascript)"
-if grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}(ba|z|da|k|c|tc|fi)?sh([[:space:]\"';&|)]|$)" <<<"$cmd" \
-   || grep -Eq "(curl|wget)[^;&|]*(\|[[:space:]]*(sudo[[:space:]]+)?(tee|cat)([[:space:]][^;&|]*)?)*\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}([[:space:]\"';&|)]|$)" <<<"$cmd" \
-   || grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}[[:space:]]*(-[[:space:]]*)?([;&|)]|$)" <<<"$cmd"; then
+if grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}(ba|z|da|k|c|tc|fi)?sh([[:space:]\"';&|)]|$)" <<<"$cmd_inert" \
+   || grep -Eq "(curl|wget)[^;&|]*(\|[[:space:]]*(sudo[[:space:]]+)?(tee|cat)([[:space:]][^;&|]*)?)*\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}([[:space:]\"';&|)]|$)" <<<"$cmd_inert" \
+   || grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}[[:space:]]*(-[[:space:]]*)?([;&|)]|$)" <<<"$cmd_inert"; then
   block "piping curl/wget output into a shell or interpreter is not allowed (do not run code from an untrusted source)"
 fi
 # Forms other than a pipe: process substitution (bash <(curl ...)) and passing fetched text to bash -c / eval (bash -c "$(curl ...)").
@@ -698,7 +701,8 @@ if grep -Eq "${P}rm[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[A-Za-z]*[rR][A-Za-z]*[
 fi
 # rm -r in the working tree is asked (untracked files cannot be restored even with git; same as git clean).
 # No confirmation when every target is a build artifact or a temp directory. A variable ($dir) has unknown contents, so it is asked
-rm_targets="$(perl -ne 'while (/(?:^|[\s;&|(])rm\s+((?:-\S+\s+)*)([^;&|<>]*)/g) { my ($o, $a) = ($1, $2); next unless $o =~ /(^|\s)(-[A-Za-z]*[rR]|--recursive)/; for (split " ", $a) { s/^["\x27]|["\x27]$//g; print "$_\n" } }' <<<"$cmd_msg" 2>/dev/null)"
+# git rm --cached only takes files out of the index, so it is not asked
+rm_targets="$(perl -ne 'while (/(?:^|[\s;&|(])rm\s+((?:-\S+\s+)*)([^;&|<>]*)/g) { my ($o, $a) = ($1, $2); next unless $o =~ /(^|\s)(-[A-Za-z]*[rR]|--recursive)/; next if $o =~ /--cached/; for (split " ", $a) { s/^["\x27]|["\x27]$//g; print "$_\n" } }' <<<"$cmd_msg" 2>/dev/null)"
 if [ -n "$rm_targets" ]; then
   # The root or the home directory anywhere in the list, after -- or long options too (rm -rf -- ~, rm --recursive /)
   while IFS= read -r t; do
@@ -720,6 +724,18 @@ elif grep -Eq "${P}launchctl[[:space:]]+(bootstrap|load|enable)([[:space:]]|$)" 
      || { grep -Eq "${P}crontab([[:space:]]|$)" <<<"$cmd" && ! grep -Eq "${P}crontab[[:space:]]+-l([[:space:]]|$)" <<<"$cmd"; } \
      || grep -Eq "${P}defaults[[:space:]]+(-currentHost[[:space:]]+)?(write|delete)([[:space:]]|$)" <<<"$cmd"; then
   add_ask "launchctl registration / crontab / defaults write: leaves machine settings behind. Confirm the user has OKed this in chat before approving"
+fi
+# Operations that cannot be undone, or that publish or delete outside the repository, are asked. Printed text is emptied (cmd_inert)
+if grep -Eq "${GIT}(reflog[[:space:]]+(expire|delete)|filter-branch|filter-repo|gc[^|;&]*--prune=(now|all)|update-ref[^|;&]*[[:space:]]-d)([[:space:]\"';&|]|$)" <<<"$cmd_inert"; then
+  add_ask "git reflog expire / gc --prune / filter-branch / filter-repo / update-ref -d: makes commits unrecoverable. Confirm the user has OKed this in chat before approving"
+fi
+if { grep -Eq "${P}(npm|pnpm|yarn[[:space:]]+npm)[[:space:]]+publish([[:space:]]|$)" <<<"$cmd_inert" && ! grep -Eq "${P}(npm|pnpm|yarn[[:space:]]+npm)[[:space:]]+publish([^|;&]*)[[:space:]]--dry-run([[:space:]]|$)" <<<"$cmd_inert"; } \
+   || { grep -Eq "${P}kubectl([[:space:]]+-[^[:space:]]+)*[[:space:]]+delete([[:space:]]|$)" <<<"$cmd_inert" && ! grep -Eq "${P}kubectl([^|;&]*)[[:space:]]--dry-run(=[a-z]+)?([[:space:]]|$)" <<<"$cmd_inert"; } \
+   || grep -Eq "${P}docker[[:space:]]+((system|volume|image|container|network|builder)[[:space:]]+prune|volume[[:space:]]+rm)([[:space:]]|$)" <<<"$cmd_inert"; then
+  add_ask "npm publish / kubectl delete / docker prune or volume rm: publishes or deletes outside the repository. Confirm the user has OKed this in chat before approving"
+fi
+if grep -Eq "${P}dd[[:space:]]([^|;&]*[[:space:]])?of=/dev/|${P}mkfs(\.[a-z0-9]+)?([[:space:]]|$)|${P}(chmod|chown|chgrp)[[:space:]]+(-[A-Za-z]*[R][A-Za-z]*|--recursive)[[:space:]]+([^|;&[:space:]]+[[:space:]]+)*/([[:space:]\"']|$)" <<<"$cmd_inert"; then
+  add_ask "dd of=/dev/ / mkfs / chmod -R or chown -R on /: overwrites a disk or changes the whole system. Confirm the user has OKed this in chat before approving"
 fi
 
 [ -n "$ambiguous" ] && soft_block "$ambiguous"
