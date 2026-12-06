@@ -1,6 +1,6 @@
 {
   "name": "code-guard",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Harness for Claude Code: hooks that stop dangerous operations (push to protected branches, secret reads, destructive commands), a verify loop, a review loop and a docs check.",
   "author": {
     "name": "103kaz"

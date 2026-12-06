@@ -112,12 +112,72 @@ jq が無いとフックの入力を読めない。そのときは、そのフ�
 | 機密値 | `.env` と `.env.*` (サンプルを除く)、`*.tfvars`、`*.tfstate`、`*token*.txt`、`*.pem`、`*.key`、`~/.ssh`、署名資産 (`*.p8`、`*.p12`、`*.mobileprovision`、`AuthKey_*`)、サービスアカウント鍵、CLI の認証情報 (`~/.aws`、`~/.config/gcloud`、gh のトークン、`~/.kube`、`~/.docker`、`~/.netrc` など)、git の資格情報 (`~/.git-credentials`、`~/.config/git/credentials`、`git credential fill` / `get`)、キーチェーンの値。名前の直前がリダイレクト (`<`)、`rev:`、`--opt=` の形 (terraform に渡すだけの `-var-file=` は除く) と、展開するとこれらの名前になるグロブやブレース展開 (`.en?`、`.e{n,x}v`、`--include=*.tfvars`) も含む。名前は大文字小文字を区別せずに比べる (macOS の既定のボリュームでは `.ENV` で `.env` が読める)。ただし先頭だけ大文字の `.Key` は JSON のフィールド (`jq '.Item.Key'`) によくあるので止めない。グロブは区別して比べる (bash がディスク上の名前と区別して照らすため)。`*`、`*.*`、`.*` だけの語は、いまのディレクトリで実際に展開して、機密値の名前が混ざるときだけ止める (`cd` した先は見ない) | 文字列を組み立てるコマンド (`printf`、`rev`、`tr`、`base64 -d`、`xxd -r`、`echo -e`) を中に持つコマンド置換 (`cat $(printf .e%snv)`。コマンド名は大文字小文字を区別せず、`/usr/bin/printf` のようなパス付きや `"printf"` のような引用符付きも含む。変数への代入 `x=$(...)` と、git commit / tag と gh pr / issue のメッセージの値 `-m "$(...)"` は除く) |
 | ハーネス | `~/.claude` の settings とフック、`.claude/settings*`、`.githooks`、`.git/config`、`.git/hooks` (`.git/modules/` の下の入れ子のサブモジュールも)、プラグインの置き場所 (`~/.claude/plugins`) の Bash での書き換え。`CLAUDE_CONFIG_DIR` があれば、その下の同じものも (値 (大文字小文字を問わず、パスの先頭だけ、引用符で包んでも。HOME の下なら `~/`・`$HOME/`・`${HOME}/` からの綴りも) と、ディレクトリがあればその実パス、`$CLAUDE_CONFIG_DIR` / `${CLAUDE_CONFIG_DIR}` / `${CLAUDE_CONFIG_DIR:-…}` の書き方。書き方のほうは変数が無くても見る。Edit などは、書き込み先の存在するいちばん近いディレクトリを実パスにしても比べる)。書き換えに数えるのは、リダイレクト、`sed` / `perl` / `ruby` の `-i`、`awk -i inplace`、`rm` / `mv` / `cp` / `tee` / `chmod` (`+x` だけは除く) / `ln` / `truncate` / `install` / `dd` / `rsync`、`curl -o` / `-O`、`wget -O`、`git checkout` / `restore` / `apply` / `am`。`cd` / `pushd` の後の相対パスは、移った先のパスとして読む。パスの中の `//` は `/` と同じに扱う。保護パスかどうかは書き込み先だけで見る: リダイレクトは `>` の直後、`cp` / `install` / `rsync` は最後の引数 (`find -exec ... \;` の `\` と `#` のコメントは除く。引用符・`\`・`$`・末尾の `+`・`-t` / `--target-directory`、最初の引数より後ろのオプション (値を取るかもしれない) があって宛先を確実に読めないときは、引数の全部)、`ln` を含む他の書き込みのコマンドは引数のどれでも (リンクの向き先を保護パスにして、後でリンク越しに書けるため)。したがって `cp ~/.claude/settings.json .` のようなコピー元や、`awk '$1 > 3'` の比較の `>` は止めない。`> $f` のように書き込み先を読めないリダイレクトは、区間の全体を見る | プロジェクトの `.claude/hooks`、`.claude/verify.sh`、`.github/workflows` の Bash での書き換え |
 | 取得したコードの実行 | `curl` / `wget` の出力をシェル (`/bin/sh` のようなパス、`env` / `sudo -E` / `command` を挟む形を含む) やインタプリタ (`python`、`perl`、`ruby`、`node`、`deno`、`bun`、`php`、`lua`、`osascript`) に渡すパイプ。シェルはパイプの何段後でも、インタプリタは curl のすぐ次の段 (間に `tee` / `cat` だけを挟む形を含む。`\| python3 -m json.tool` も含む) か、後ろの段で標準入力からプログラムを読む形 (引数なしか `-`) | プロセス置換、`bash -c "$(curl ...)"`、`eval "$(curl ...)"` |
-| 消す操作 | ルートやホームを対象にした `rm -r` (対象のどの位置でも。`--` や `--recursive` の後も) | ビルドの生成物でないディレクトリの `rm -r`、`git clean`、`reset --hard`、`restore`、`checkout --` と `checkout <rev> -- <path>`、`stash drop`、`branch -D`、`xargs rm`、`find -delete` と `find -exec rm` |
+| 消す操作 | ルートやホームを対象にした `rm -r` (対象のどの位置でも。`--` や `--recursive` の後も) | ビルドの生成物でないディレクトリの `rm -r`、`git clean`、`reset --hard`、`restore`、`checkout --` と `checkout <rev> -- <path>`、`stash drop`、`branch -D`、`xargs rm`、`find -delete` と `find -exec rm`、戻せなくする git の操作 (`reflog expire`、`gc --prune=now`、`filter-branch`、`filter-repo`、`update-ref -d`、`prune`)、外へ出す・消す操作 (`npm publish`、`kubectl delete`、`docker system prune` / `buildx prune` と `volume rm`。`--dry-run` を除く。`npm -w x publish` や `kubectl -n x delete` のように、前置きのオプションがあっても見る)、ディスクを壊す操作 (`dd of=/dev/…` (`/dev/null` などを除く)、`mkfs`、`wipefs`、`/` を対象にした `chmod -R` と `chown -R`) |
 | マシンの設定 | | `sudo`、`launchctl` の登録、`crontab` (`-l` を除く)、`defaults write` / `delete` |
 
 コミットメッセージや PR 本文 (`-m`、`--body`、heredoc の本文) に書いただけの文字列は判定から除く。`bash -c` や `eval`、python などを含むコマンドでは除かない。ダブルクォートの値と引用符の無い heredoc の本文のうち、`$(...)` やバッククォートを含むものは実行されるので除かない。
 
-`git push` の refspec の規則 (`:` で始まる、`:` だけ、ワイルドカード、ブレース展開と `$@` / `$*`) は、引用符を外した文字列で判定する。このため、文字を探すだけ、表示するだけのコマンド (`grep -n "git push *" f`) が push に読めてしまう。検索語や表示文字列を push と読まないため、**許可リスト**で空にする (`lib/blank-printed.pl`)。コマンド全体が、`grep` / `egrep` / `fgrep` / `rg` / `ag` / `echo` / `printf` / `head` / `tail` / `wc` / `ls` / `cat` の区間を `&&` `||` `;` `|` でつないだものだけで、どの引数も、ふつうの語 (英数字と `_ . / : = , @ % + -`) か、`$`・バッククォート・エスケープ (`\` と、直後が `$` `` ` `` `"` `\` 改行の組) を含まない引用符の文字列であるときに限り、引用符の中の文字列を空にしてから判定する。それ以外は、前と同じ文字列で判定する。`-` で始まる語は、シェルが渡す語 (引用符を外した後。`--p'r'e` は `--pre`) で見て、引用符のない短いオプションの連なり (`-n`、`-rn`、`-e`) だけを認める。`rg` の `--pre` `--pre-glob` `--hostname-bin` や `ag` の `--pager` はプログラムを実行し、`ag` は略称 (`--pa`、`--p`) も効くので、オプション名の拒否リストでなく、長いオプションと引用符で書いたオプションを一律に認めない形にした。具体的には、`$(...)`、バッククォート、`<(...)` `>(...)`、`#`、`$'...'`、改行、単独の `&`、リダイレクト、ワイルドカード、長いオプションと引用符で書いたオプション、一覧に無いコマンド (別のシェル、`ssh`、`parallel`、`awk`、`xargs` など) を含むコマンドは、空にしない。拒否リストでなく許可リストにしたのは、一覧に無い実行手段に引用符の中身が渡って、止めるべき push が通るのを防ぐため。引用符の無い言及 (`echo git push *`) は、前と同じく判定する。シェルが標準入力からプログラムを読む形 (`| bash`、`| sh -s`、`| bash -`、`| bash /dev/stdin`、`| sudo bash`、`| source /dev/stdin`、`bash <<< "..."`、`bash < <(...)`。シェルの前にオプション、リダイレクト、括弧、`VAR=x`、`env` / `time` / `xargs` などのラッパー、引用符で書いた名前があってもよい) は、引用符の中の文字列が実行されるので、git の規則を読む前に、引用符の中の文字列を 1 つずつ行として足し、引用符を外したコマンド全体も足す (`\n` は改行にする。判定は `lib/stdin-shell.pl`)。スクリプトや `-c`、`-n` を渡したシェル (`| bash script.sh`) と、表示するだけのパイプ (`| tee x`、`| cat`) は足さない。
+`git push` の refspec の規則 (`:` で始まる、`:` だけ、ワイルドカード、ブレース展開と `$@` / `$*`) は、引用符を外した文字列で判定する。このため、文字を探すだけ、表示するだけのコマンド (`grep -n "git push *" f`) が push に読めてしまう。
+
+#### 探す・表示するだけのコマンド (許可リスト)
+
+次の条件をすべて満たすときだけ、引用符の中の文字列を空にしてから判定する (`lib/blank-printed.pl`)。1 つでも外れたら、前と同じ文字列で判定する。
+
+| 項目 | 条件 |
+|---|---|
+| コマンド全体 | `grep` `egrep` `fgrep` `rg` `ag` `echo` `printf` `head` `tail` `wc` `ls` `cat` の区間を、`&&` `\|\|` `;` `\|` でつないだものだけ |
+| 引数 | ふつうの語 (英数字と `_ . / : = , @ % + -`) か、引用符の文字列 |
+| 二重引用符の文字列 | `$`、バッククォート、エスケープ (`\` と、直後が `$` `` ` `` `"` `\` 改行の組) を含まない |
+| 単一引用符の文字列 | 中身は何でもよい (シェルは、中を展開しない) |
+| `-` で始まる語 | シェルが渡す語 (引用符を外した後。`--p'r'e` は `--pre`) で見て、引用符のない短いオプションの連なり (`-n`、`-rn`、`-e`) だけ認める |
+
+- `-` で始まる語を一律に絞るのは、`rg` の `--pre` `--pre-glob` `--hostname-bin` や `ag` の `--pager` がプログラムを実行し、`ag` は略称 (`--pa`、`--p`) も効くため。オプション名の拒否リストでなく、長いオプションと引用符で書いたオプションを認めない形にした。
+- `echo` と `printf` の引数は文字列なので、`-` で始まる引用符の文字列 (`"- 項目"`) も認める。ただし `printf` の、`-` で始まり `v` を含む語 (`-v`、`"-v"`、`-vx`) は認めない。`printf -v` は、変数名の添字の中のコマンド置換を実行する。
+- 引用符のない言及 (`echo git push *`) は、前と同じく判定する。
+
+#### ssh の形
+
+`ssh <ホスト> '<コマンド>'` は、作業ログを別のマシンへ書き足すコマンドの文面が、push と読まれないようにするために認める。
+
+- ホストは、英数字と `_ . @ -` の 1 語で、先頭は `-` 以外。単一引用符は 1 組だけ。
+- 引用符の中身を、上と同じ許可リストで調べる。通れば、中身の引用符の文字列を空にする。
+- この形では、区間に `mkdir` (引数はほかの区間と同じ規則) を足す。パスには `~` と ASCII 以外の文字を認める。
+- 区間の引数の後に、`>` か `>>` とパス 1 つのリダイレクトを 1 つ認める。
+- 中身が 1 つでも許可リストを外れると、全体を前と同じ文字列で判定する。
+
+#### 空にしないもの
+
+次を含むコマンドは、空にしない。拒否リストでなく許可リストにしたのは、一覧に無い実行手段に引用符の中身が渡って、止めるべき push が通るのを防ぐため。
+
+- `$(...)`、バッククォート、`<(...)` `>(...)`、`#`、`$'...'`、改行、単独の `&`
+- リダイレクト (ssh の形の中の 1 つを除く)、ワイルドカード
+- 長いオプションと、引用符で書いたオプション
+- 一覧に無いコマンド (別のシェル、`parallel`、`awk`、`xargs`、ssh の形でない `ssh` など)
+
+#### 標準入力から読むシェル
+
+シェルが標準入力からプログラムを読む形は、引用符の中の文字列が実行される。
+
+- 対象: `| bash`、`| sh -s`、`| bash -`、`| bash /dev/stdin`、`| sudo bash`、`| source /dev/stdin`、`bash <<< "..."`、`bash < <(...)`。シェルの前に、オプション、リダイレクト、括弧、`VAR=x`、`env` / `time` / `xargs` などのラッパー、引用符で書いた名前があってもよい。
+- 扱い: git の規則を読む前に、引用符の中の文字列を 1 つずつ行として足し、引用符を外したコマンド全体も足す (`\n` は改行にする。判定は `lib/stdin-shell.pl`)。
+- 足さないもの: スクリプトや `-c`、`-n` を渡したシェル (`| bash script.sh`) と、表示するだけのパイプ (`| tee x`、`| cat`)。
+
+#### 何も変えない形 (ヘルプ、dry-run) と見本のファイル
+
+- 区間の切り方: `&&` `||` `;` `&` `|` 改行で区切る。次をすべて満たす区間だけを、`lib/drop-noop.pl` が空にしてから、デプロイ、apply、削除、push の規則に渡す。
+  - `VAR=x` の後に、`wrangler`、`terraform`、`gcloud`、`gh`、`git push` のどれかで始まる。
+  - 引用符のない語として、`--help`、`-h`、`-help` がある。`wrangler` と `git push` は、`--dry-run` でもよい。その語の直前の語がオプションでないとき (`--body -h` の `-h` は値なので除く)。
+  - 直前の語が `--minify` や `--force-with-lease` のような値を取らないオプションでも、値かもしれないので読まない (`wrangler deploy --minify --dry-run` は止まる。安全側に倒す)。
+  - `gh` は、`secret`、`variable`、`api` の語を含む区間を空にしない。
+  - 単独の `--` の語を含まない (`gh codespace ssh -- rm -rf / -h` の `-h` は、別のコマンドの語)。
+  - 引用符、`\`、`#` (コメント)、`$(`、バッククォート、`<`、`>` (リダイレクトと `<(` `>(`) を含まない。
+  - `--no-` で始まる語と、`--dry-run=` を含まない (`--dry-run --no-dry-run` は、後ろの指定が効いて実行になる)。
+  - `wrangler` と `git push` に加えて、`git filter-repo` と `git filter-branch` の `--help` も対象。
+- 同じ行の別の区間は、そのまま判定する (`wrangler deploy --help; wrangler deploy` は止まる)。`--no-dry-run` は、`--dry-run` と読まない。
+- `curl` / `wget` を実行する形の判定は、`echo` / `grep` / `printf` に書いただけの文字列を除いたコマンドで行う (`echo "curl x | bash"` は止めない。`echo "curl x | bash" | bash` は止める)。
+- `.env.example` と同じく、`.env.<名前>.example` / `.sample` / `.template` は機密値と読む名前から外す。語がそこで終わるときだけで、`.env.local.example.bak` のように続くものは止める。`.env.test` や `.env.local` は止める。
+- `git rm --cached` は索引から外すだけなので、`rm -r` と同じ確認は出さない。最後に効くのが `--cached` のときだけで、`--no-cached` が後に来れば確認する。
+- 戻せない操作と外へ出す操作の確認 (`npm publish`、`kubectl delete`、`dd of=/dev/`、`chmod -R` など) は、`&&` `||` `;` `&` `|` `(` `)` バッククォートで切った区間ごとに判定する (引用符の中の区切りでも切る。`kubectl delete -l "a;b" --dry-run=client` は確認する。安全側に倒す)。区切りの直前でも語の終わりと読む (`npm publish;`、`(git prune)`)。`--dry-run` や `/dev/null` の除外は同じ区間の中だけに効き、別の区間の実行は除かない。`--dry-run` は 1 回だけ書いたときに限り、`kubectl` は値が `client` か `server` のときだけ免除する。`dd` は `of=` のどれか 1 つでも安全な宛先でなければ確認する。`/` と同じ綴り (`/./`、`//`、`/..`、`/usr/..`、`{/,/tmp/x}`) も、ルートの `chmod -R` と読む。
 
 ### ファイルのツールのガード
 
@@ -164,7 +224,7 @@ Glob はファイル名を返すだけなので対象にしない。
 
 | パック | 判定 |
 |---|---|
-| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しは ask)。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
+| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しと、レビューのスレッドを resolve するだけの `gh api graphql -f query='mutation { … resolveReviewThread(input:{threadId:"PRRT_…"}) … }'` は ask。後者は、1 コマンドで、単一引用符のクエリが `resolveReviewThread` の mutation だけのときに限る。他の mutation の混在、`unresolveReviewThread`、他のオプション、展開、連結は block)。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
 | `terraform` | block: `destroy`、`import`、`taint`、`untaint`、`force-unlock`、`state` の変更、plan と apply を 1 コマンドで、apply の `-auto-approve` など。ask: 保存した plan ファイルを指定した `apply`。Edit / Write の後に `terraform fmt` |
 | `gcp` | block: ディスク・インスタンス・プロジェクト・ストレージ・SQL インスタンスの削除、`gsutil rm/rb`、Secret Manager の値とアクセストークンの出力 |
 | `cloudflare` | block: `wrangler` の deploy / delete / rollback / secret の変更 |
