@@ -445,12 +445,12 @@ if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]]([^[:space:]]*\{[^[:space:]]*,[^[:sp
 fi
 # The deletion rules read the command with line continuations joined, fd redirections (2>&1, whose & would end the
 # push) and quotes removed, so ma""in, "--delete" and a push inside ssh h "..." count
-cmd_del="$(perl -0pe 's/\\\n//g; s/\d*>&[\d-]+|&>>?/ /g' <<<"$cmd_scan" | sed -E "s/(^|[[:space:]])(-o|--push-option)([[:space:]]+|=)(\"[^\"]*\"|'[^']*'|[^[:space:]]+)//g; s/\\\$([\"'])/\\1/g; s/[\"'\\\\]//g")"
+cmd_del="$(perl -0pe 's/\\\n//g; s/\d*[<>]&\s*[^\s;&|<>]*|&>>?|>\|/ > /g; s{(["\x27])([^"\x27\s]*)\1}{my ($q,$w)=($1,$2); $w =~ tr/;&|/_/; "$q$w$q"}ge' <<<"$cmd_scan" | sed -E "s/(^|[[:space:]])(-o|--push-option)([[:space:]]+|=)(\"[^\"]*\"|'[^']*'|[^[:space:]]+)//g; s/\\\$([\"'])/\\1/g; s/[\"'\\\\]//g")"
 [ -n "$cmd_del" ] || cmd_del="$cmd_refspec"
-if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](--de[a-z]*|-[A-Za-z]*d[A-Za-z]*|:[^[:space:]:][^[:space:]]*)([[:space:])]|$)" <<<"$cmd_del"; then
+if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](--de[a-z]*|-[A-Za-z]*d[A-Za-z]*|\+?:[^[:space:]:][^[:space:]]*)([[:space:])<>;&|]|$)" <<<"$cmd_del"; then
   push_delete=1
 fi
-if [ "$push_delete" = 1 ] && grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]:+]((refs/)?heads/)?(${PROTECTED_RE})([[:space:];&|)]|$)" <<<"$cmd_del"; then
+if [ "$push_delete" = 1 ] && grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]:+]((refs/)?heads/)?(${PROTECTED_RE})([[:space:];&|)<>]|$)" <<<"$cmd_del"; then
   block "deleting a protected branch (${PROTECTED_LIST}) is not allowed"
 fi
 # A deletion whose target is built by the shell could remove a protected branch, so it is not asked but blocked

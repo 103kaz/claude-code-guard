@@ -351,7 +351,7 @@ while IFS= read -r segment; do
   for word in $push_args; do
     if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi # the target of a redirection
     case $word in
-      --dry-run | -n | --de* | -d | -[a-z]d | -d[a-z]) exempt=1 ;;
+      --dry-run | -n | --de* | -d | -[a-np-z]d | -d[a-z]) exempt=1 ;;
       --tags) tags_only=1 ;;
       *'>' | *'<') skip_next=1 ;; # a redirection (>, 2>, <) with its target as the next word
       *'>'* | *'<'*) ;; # a redirection with its target attached (>/dev/null)
