@@ -635,6 +635,12 @@ gh_api_settings_ok() {
     *) return 1 ;;
   esac
 }
+# gh_api_resolve_ok <command>: 0 only for a lone gh api graphql call whose single-quoted query is resolveReviewThread mutations
+# (marking review threads as resolved) and nothing else: no other flag, no expansion, no second command
+gh_api_resolve_ok() {
+  local re="^[[:space:]]*gh[[:space:]]+api[[:space:]]+graphql[[:space:]]+(-f|--raw-field)[[:space:]]+query='mutation[[:space:]]*\\{([[:space:]]*([a-z][A-Za-z0-9]*:[[:space:]]*)?resolveReviewThread\\(input:[[:space:]]*\\{threadId:[[:space:]]*\"PRRT_[A-Za-z0-9_-]+\"\\}\\)[[:space:]]*\\{[[:space:]]*thread[[:space:]]*\\{[[:space:]]*isResolved[[:space:]]*\\}[[:space:]]*\\})+[[:space:]]*\\}'[[:space:]]*\$"
+  [[ "$1" =~ $re ]]
+}
 # Mutating gh api calls can bypass ask and block rules, so they are blocked (GET only).
 # Exception: a lone call to a repository-settings path (the repo itself, rulesets, private-vulnerability-reporting, vulnerability-alerts, actions/permissions)
 # is allowed with approval. Methods and fields are narrowed per path (gh_api_settings_ok)
@@ -644,6 +650,8 @@ if grep -Eiq "${P}gh[[:space:]]+api([^|;&]*)[[:space:]](-X|--method)[[:space:]=]
                && ! grep -Eiq 'mutation|--input' <<<"$cmd_inert"; }; }; then
   if [ "$(wc -l <<<"$cmd_inert" | tr -d ' ')" -le 1 ] && gh_api_settings_ok "$cmd"; then
     add_ask "gh api (repository settings change): confirm the user has OKed this repository and setting in chat before approving"
+  elif [ "$(wc -l <<<"$cmd_inert" | tr -d ' ')" -le 1 ] && gh_api_resolve_ok "$cmd"; then
+    add_ask "gh api graphql resolveReviewThread: confirm the user has OKed resolving these review threads in chat before approving"
   else
     block "mutating gh api requests (POST/PUT/PATCH/DELETE, -f/-F/--input) are not allowed (except a lone call to a repository-settings path)"
   fi

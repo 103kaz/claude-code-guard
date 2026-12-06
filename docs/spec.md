@@ -224,7 +224,7 @@ Glob はファイル名を返すだけなので対象にしない。
 
 | パック | 判定 |
 |---|---|
-| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しは ask)。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
+| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しと、レビューのスレッドを resolve するだけの `gh api graphql -f query='mutation { … resolveReviewThread(input:{threadId:"PRRT_…"}) … }'` は ask。後者は、1 コマンドで、単一引用符のクエリが `resolveReviewThread` の mutation だけのときに限る。他の mutation の混在、`unresolveReviewThread`、他のオプション、展開、連結は block)。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
 | `terraform` | block: `destroy`、`import`、`taint`、`untaint`、`force-unlock`、`state` の変更、plan と apply を 1 コマンドで、apply の `-auto-approve` など。ask: 保存した plan ファイルを指定した `apply`。Edit / Write の後に `terraform fmt` |
 | `gcp` | block: ディスク・インスタンス・プロジェクト・ストレージ・SQL インスタンスの削除、`gsutil rm/rb`、Secret Manager の値とアクセストークンの出力 |
 | `cloudflare` | block: `wrangler` の deploy / delete / rollback / secret の変更 |

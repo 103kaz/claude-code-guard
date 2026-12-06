@@ -176,6 +176,16 @@ check $ALLOW 'wrangler whoami'
 # gh api graphql は読み取り (mutation でない) なら -f を許す
 check $ALLOW 'gh api graphql -f query="{viewer{login}}"'
 check $BLOCK 'gh api graphql -f query="mutation { x }"'
+# レビューのスレッドを resolve するだけの呼び出しは確認に回す (形が少しでも違えば block)
+check $ASK   "gh api graphql -f query='mutation { a: resolveReviewThread(input:{threadId:\"PRRT_abc123\"}){thread{isResolved}} }'"
+check $ASK   "gh api graphql -f query='mutation { a: resolveReviewThread(input:{threadId:\"PRRT_abc123\"}){thread{isResolved}} b: resolveReviewThread(input:{threadId:\"PRRT_def-456\"}){thread{isResolved}} }'"
+check $BLOCK "gh api graphql -f query='mutation { a: unresolveReviewThread(input:{threadId:\"PRRT_abc123\"}){thread{isResolved}} }'"
+check $BLOCK "gh api graphql -f query='mutation { a: resolveReviewThread(input:{threadId:\"PRRT_abc123\"}){thread{isResolved}} b: deleteIssue(input:{issueId:\"I_x\"}){clientMutationId} }'"
+check $BLOCK "gh api graphql -f query='mutation { a: resolveReviewThread(input:{threadId:\"PRRT_abc123\"}){thread{isResolved}} }'; gh api -X DELETE repos/o/r"
+check $BLOCK "gh api graphql -f query='mutation { a: resolveReviewThread(input:{threadId:\"PRRT_abc123\"}){thread{isResolved}} }' -X DELETE"
+check $BLOCK "gh api graphql --input m.json -f query='mutation { a: resolveReviewThread(input:{threadId:\"PRRT_abc123\"}){thread{isResolved}} }'"
+check $BLOCK "gh api graphql -f query='mutation { a: resolveReviewThread(input:{threadId:\"\$id\"}){thread{isResolved}} }'"
+check $BLOCK "gh api graphql -f query='mutation { a: resolveReviewThread(input:{threadId:\"PRRT_abc\"}){thread{isResolved}} }' | sh"
 check $BLOCK 'gh api repos/o/r/issues -f title=x'
 
 # terraform: apply は保存 plan ファイル指定のみ承認付きで可、それ以外の形はブロック
