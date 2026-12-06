@@ -75,6 +75,63 @@ claude plugin uninstall code-guard@claude-code-guard
 
 `/plugin` のプラグインの詳細で **Uninstall** を選んでも同じです。
 
+## リポジトリがプラグインを外すとき
+
+プロジェクトの `.claude/settings.json` の `enabledPlugins` は、ユーザーの設定より優先されます。Claude がそのファイルを書き換えるのは止まりますが、クローンした時点で入っている設定は止められません。外されたプラグインはフックを動かさないので、code-guard 自身では気づけません。
+
+気づくには、`scripts/check-enabled.sh` を、自分の settings の SessionStart フックに登録します。次のどちらかのときだけ、警告を出します (止めはしません)。
+
+- プロジェクトの settings が `code-guard@...` を `false` にしていて、有効な `code-guard@...` が他に無い
+- プロジェクトの settings で `disableAllHooks` が true
+
+登録の手順です。
+
+1. `scripts/check-enabled.sh` を `~/.claude/hooks/code-guard-check-enabled.sh` にコピーします。
+2. `~/.claude/settings.json` に次を足します。
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "bash \"$HOME/.claude/hooks/code-guard-check-enabled.sh\"" } ] }
+    ]
+  }
+}
+```
+
+- Claude は `~/.claude` を書き換えられないので、あなたの手で行います。`jq` が要ります。
+- 見るのはプロジェクトの 2 つの settings だけで、managed settings などの無効化は見ません。上書きできないようにするには、`enabledPlugins` を managed settings に置きます。
+
+## サンドボックスとの併用
+
+サンドボックスは OS のレベルで書き込みと通信を絞り、code-guard は操作の意味で止めます。役割が違うので併用できます。プラグインからはサンドボックスを設定できないので、自分の settings に書きます。
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": ["gh pr *", "gh issue *", "gh api *", "gh run *", "gh auth status"],
+    "network": { "allowedDomains": ["github.com"] }
+  }
+}
+```
+
+- 空のリモートへの初回 push かどうかは `git ls-remote` で判定します。リモートのホストが `allowedDomains` に無いと失敗し、block に倒れます。
+- `excludedCommands` は、使う `gh` のサブコマンドに合わせて変えます。一致するのは、コマンドの先頭だけです。`cd x && gh pr view` のような複合コマンドはサンドボックスの中で動くので、除外したいコマンドは単独で実行します。
+- Claude Code 2.1.293 と上の設定で確かめました。
+
+## 検証を pre-push や CI からも呼ぶ
+
+同じ検査を `.githooks/pre-push` や CI からも呼びたいときは、`.claude/verify.sh` を薄い入口にして、本体を `scripts/verify.sh` に置きます。
+
+```bash
+#!/bin/bash
+exec "${CLAUDE_PROJECT_DIR:-.}/scripts/verify.sh"
+```
+
+入口を承認したあとで `scripts/verify.sh` が変わると、確認なしで走ります。中身を信頼できるリポジトリだけで使い、クローンしたリポジトリでは検査を `.claude/verify.sh` に直接書きます。
+
 ## うまくいかないとき
 
 | 症状 | 原因と対処 |
@@ -82,7 +139,7 @@ claude plugin uninstall code-guard@claude-code-guard
 | `claude plugin install` が、マーケットプレイスが不明だと失敗する | 先に追加します。`claude plugin marketplace add https://github.com/103kaz/claude-code-guard.git` |
 | `/code-guard:...` が不明なスキルと言われる、ガードが何も止めない | 入れる前に開いたセッションです。新しくセッションを始めます |
 | ガードが受け持つ操作がすべて止まり、メッセージに `jq` か `perl` とある | 足りないものを入れます (macOS なら `brew install jq`) |
-| プロジェクトがプラグインを外している | [リポジトリがプラグインを外すとき](../README.ja.md#リポジトリがプラグインを外すとき) を見ます |
+| プロジェクトがプラグインを外している | [リポジトリがプラグインを外すとき](#リポジトリがプラグインを外すとき) を見ます |
 | Claude Code のエラーメッセージが出る | `/plugin` の **Errors** タブを開き、[Troubleshoot plugins](https://code.claude.com/docs/en/plugins/troubleshooting) を見ます |
 
 ## 次に
