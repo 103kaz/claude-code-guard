@@ -327,7 +327,8 @@ while IFS= read -r segment; do
 
   # Quoted strings become "Q", so `git commit -m "git push"` does not match and
   # `git -C "my dir" push` does.
-  masked=$(printf '%s' "$segment" | sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g")
+  # A quoted ":branch" keeps its colon (:Q), so a deletion stays recognisable.
+  masked=$(printf '%s' "$segment" | sed -E "s/\":[^\" ]+\"/:Q/g; s/':[^' ]+'/:Q/g; s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g")
   case $masked in *")"*) close_prev=1 ;; *) close_prev=0 ;; esac
 
   cd_dir=$(printf '%s' "$segment" | sed -nE "s/^[[:space:]]*[({]?[[:space:]]*cd[[:space:]]+(\"([^\"]*)\"|'([^']*)'|([^[:space:]]+)).*/\2\3\4/p" | head -1)
@@ -350,7 +351,7 @@ while IFS= read -r segment; do
   for word in $push_args; do
     if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi # the target of a redirection
     case $word in
-      --dry-run | -n | --delete | -d) exempt=1 ;;
+      --dry-run | -n | --de* | -d | -[a-z]d | -d[a-z]) exempt=1 ;;
       --tags) tags_only=1 ;;
       *'>' | *'<') skip_next=1 ;; # a redirection (>, 2>, <) with its target as the next word
       *'>'* | *'<'*) ;; # a redirection with its target attached (>/dev/null)
