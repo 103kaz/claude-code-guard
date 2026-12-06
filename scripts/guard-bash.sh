@@ -150,7 +150,7 @@ if grep -Eiq '(^|[^$[:alnum:]_-])[[:alnum:]_-]+\.(pem|key)([[:space:]"'"'"';|&)]
   block "access to secret files (*.tfvars / .env / *.tfstate / *token*.txt / keys) is not allowed"
 fi
 # .env.local / .env.production etc. (.env.example / .sample / .template are allowed) and wrangler .dev.vars
-if grep -Eiq '(^|[/[:space:]"'"'"'<>=:])(\.env\.[A-Za-z0-9._-]+|\.dev\.vars(\.[A-Za-z0-9_-]+)?)([[:space:]"'"'"';|&)]|$)' <<<"$(perl -pe 's/\.env(\.[A-Za-z0-9_-]+)?\.(example|sample|template)\b/.env-ok/gi' <<<"$cmd_msg")"; then
+if grep -Eiq '(^|[/[:space:]"'"'"'<>=:])(\.env\.[A-Za-z0-9._-]+|\.dev\.vars(\.[A-Za-z0-9_-]+)?)([[:space:]"'"'"';|&)]|$)' <<<"$(perl -pe 's/\.env(\.[A-Za-z0-9_-]+)?\.(example|sample|template)(?![A-Za-z0-9._-])/.env-ok/gi' <<<"$cmd_msg")"; then
   block "access to secret files (.env.* / .dev.vars) is not allowed"
 fi
 # Globs and brace expansion build a secret name the rules above cannot see (cat .en?, cat .e{n,x}v, --include=*.tfvars).
@@ -683,9 +683,9 @@ fi
 #   - an interpreter later that reads its program from stdin (no arguments, or -). curl | jq | perl -ne '...' reads data
 PIPE_WRAP="((sudo|env|command|exec|nohup|nice)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)*([^[:space:]|;&]*/)?"
 PIPE_INTERP="(python[0-9.]*|perl|ruby|node|deno|bun|php|lua|osascript)"
-if grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}(ba|z|da|k|c|tc|fi)?sh([[:space:]\"';&|)]|$)" <<<"$cmd_inert" \
-   || grep -Eq "(curl|wget)[^;&|]*(\|[[:space:]]*(sudo[[:space:]]+)?(tee|cat)([[:space:]][^;&|]*)?)*\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}([[:space:]\"';&|)]|$)" <<<"$cmd_inert" \
-   || grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}[[:space:]]*(-[[:space:]]*)?([;&|)]|$)" <<<"$cmd_inert"; then
+if grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}(ba|z|da|k|c|tc|fi)?sh([[:space:]\"';&|)\`]|$)" <<<"$cmd_inert" \
+   || grep -Eq "(curl|wget)[^;&|]*(\|[[:space:]]*(sudo[[:space:]]+)?(tee|cat)([[:space:]][^;&|]*)?)*\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}([[:space:]\"';&|)\`]|$)" <<<"$cmd_inert" \
+   || grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}[[:space:]]*(-[[:space:]]*)?([;&|)\`]|$)" <<<"$cmd_inert"; then
   block "piping curl/wget output into a shell or interpreter is not allowed (do not run code from an untrusted source)"
 fi
 # Forms other than a pipe: process substitution (bash <(curl ...)) and passing fetched text to bash -c / eval (bash -c "$(curl ...)").
@@ -726,16 +726,25 @@ elif grep -Eq "${P}launchctl[[:space:]]+(bootstrap|load|enable)([[:space:]]|$)" 
   add_ask "launchctl registration / crontab / defaults write: leaves machine settings behind. Confirm the user has OKed this in chat before approving"
 fi
 # Operations that cannot be undone, or that publish or delete outside the repository, are asked. Printed text is emptied (cmd_inert)
-if grep -Eq "${GIT}(reflog[[:space:]]+(expire|delete)|filter-branch|filter-repo|gc[^|;&]*--prune=(now|all)|update-ref[^|;&]*[[:space:]]-d)([[:space:]\"';&|]|$)" <<<"$cmd_inert"; then
-  add_ask "git reflog expire / gc --prune / filter-branch / filter-repo / update-ref -d: makes commits unrecoverable. Confirm the user has OKed this in chat before approving"
+if grep -Eq "${GIT}(reflog[[:space:]]+(expire|delete)|filter-branch|filter-repo|prune|gc[^|;&]*--prune[= ](now|all)|update-ref[^|;&]*[[:space:]](-d|--delete))([[:space:]\"';&|]|$)" <<<"$cmd_inert"; then
+  add_ask "git reflog expire / prune / gc --prune / filter-branch / filter-repo / update-ref -d: makes commits unrecoverable. Confirm the user has OKed this in chat before approving"
 fi
-if { grep -Eq "${P}(npm|pnpm|yarn[[:space:]]+npm)[[:space:]]+publish([[:space:]]|$)" <<<"$cmd_inert" && ! grep -Eq "${P}(npm|pnpm|yarn[[:space:]]+npm)[[:space:]]+publish([^|;&]*)[[:space:]]--dry-run([[:space:]]|$)" <<<"$cmd_inert"; } \
-   || { grep -Eq "${P}kubectl([[:space:]]+-[^[:space:]]+)*[[:space:]]+delete([[:space:]]|$)" <<<"$cmd_inert" && ! grep -Eq "${P}kubectl([^|;&]*)[[:space:]]--dry-run(=[a-z]+)?([[:space:]]|$)" <<<"$cmd_inert"; } \
-   || grep -Eq "${P}docker[[:space:]]+((system|volume|image|container|network|builder)[[:space:]]+prune|volume[[:space:]]+rm)([[:space:]]|$)" <<<"$cmd_inert"; then
+# A tool's global options (npm -w pkg, kubectl -n prod, docker -H host) come before the subcommand, so the subcommand is searched for in the same segment.
+# --dry-run is an exemption only as a bare word, or =client / =server for kubectl; --no-dry-run or --dry-run=false is a real run
+if { grep -Eq "${P}(npm|pnpm|yarn)[[:space:]]([^|;&]*[[:space:]])?publish([[:space:]]|$)" <<<"$cmd_inert" \
+     && ! { grep -Eq "[[:space:]]--dry-run([[:space:]]|$)" <<<"$cmd_inert" && ! grep -Eq "[[:space:]]--(no-dry-run|dry-run=)" <<<"$cmd_inert"; }; } \
+   || { grep -Eq "${P}kubectl[[:space:]]([^|;&]*[[:space:]])?delete([[:space:]]|$)" <<<"$cmd_inert" \
+        && ! grep -Eq "[[:space:]]--dry-run(=client|=server)?([[:space:]]|$)" <<<"$cmd_inert"; } \
+   || grep -Eq "${P}docker[[:space:]]([^|;&]*[[:space:]])?((system|volume|image|container|network|builder|buildx)[[:space:]]+prune|volume[[:space:]]+rm)([[:space:]]|$)" <<<"$cmd_inert"; then
   add_ask "npm publish / kubectl delete / docker prune or volume rm: publishes or deletes outside the repository. Confirm the user has OKed this in chat before approving"
 fi
-if grep -Eq "${P}dd[[:space:]]([^|;&]*[[:space:]])?of=/dev/|${P}mkfs(\.[a-z0-9]+)?([[:space:]]|$)|${P}(chmod|chown|chgrp)[[:space:]]+(-[A-Za-z]*[R][A-Za-z]*|--recursive)[[:space:]]+([^|;&[:space:]]+[[:space:]]+)*/([[:space:]\"']|$)" <<<"$cmd_inert"; then
-  add_ask "dd of=/dev/ / mkfs / chmod -R or chown -R on /: overwrites a disk or changes the whole system. Confirm the user has OKed this in chat before approving"
+# dd to /dev/null, zero, stdout, stderr and tty is harmless; any other device is a disk
+if { grep -Eq "${P}dd[[:space:]]([^|;&]*[[:space:]])?of=[\"']?/dev/" <<<"$cmd_inert" \
+     && ! grep -Eq "${P}dd[[:space:]]([^|;&]*[[:space:]])?of=[\"']?/dev/(null|zero|stdout|stderr|tty)[\"']?([[:space:]]|$)" <<<"$cmd_inert"; } \
+   || grep -Eq "${P}(mkfs(\.[a-z0-9]+)?|wipefs)([[:space:]]|$)" <<<"$cmd_inert" \
+   || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([^|;&]*)[[:space:]][\"']?/+\*?[\"']?([[:space:]]|$)" <<<"$cmd_inert" \
+   || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?[\"']?/+\*?[\"']?[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([[:space:]]|$)" <<<"$cmd_inert"; then
+  add_ask "dd of=/dev/ / mkfs / wipefs / chmod -R or chown -R on /: overwrites a disk or changes the whole system. Confirm the user has OKed this in chat before approving"
 fi
 
 [ -n "$ambiguous" ] && soft_block "$ambiguous"

@@ -22,10 +22,12 @@ my $dry   = qr/(?:^|\s)--dry-run(?=\s|\z)/;
 my @parts = split /(&&|\|\||[;&|\n])/, $c, -1;
 for (my $i = 0; $i < @parts; $i += 2) {
   my $s = $parts[$i];
-  next if $s =~ /["'\\`]|\$\(|<\(|>\(/;
+  next if $s =~ /["'\\`<>]|\$\(/;     # a quote, backslash, backtick, redirect or substitution can hide another command or a file write
+  next if $s =~ /(?:^|\s)--(?:no-|dry-run=)/;  # --no-dry-run, --dry-run=false: a later flag can turn the dry run off
   my $drop = 0;
   if    ($s =~ /\A\s*${var}wrangler\s/)      { $drop = ($s =~ $help || $s =~ $dry) }
   elsif ($s =~ /\A\s*${var}git\s+push(\s|\z)/) { $drop = ($s =~ $dry) }
+  elsif ($s =~ /\A\s*${var}git\s+(?:-\S+\s+)*(?:filter-repo|filter-branch)(\s|\z)/) { $drop = ($s =~ $help) }
   elsif ($s =~ /\A\s*${var}(?:terraform|gcloud|gh)\s/) { $drop = ($s =~ $help) }
   $parts[$i] = '' if $drop;
 }
