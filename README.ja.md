@@ -69,7 +69,7 @@ claude plugin install code-guard@claude-code-guard
 | パック | 判定 |
 |---|---|
 | `github` | block: `gh secret set/delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh api` の変更系。ask: `gh pr merge`、`gh workflow run`、`gh release create` |
-| `terraform` | block: `destroy`、`import`、`taint`、state の変更、`-auto-approve`。ask: 保存した plan の `apply` |
+| `terraform` | block: `destroy`、`import`、`taint`、state の変更、`-auto-approve`。ask: 保存した plan の `apply`。`.tf` を編集した後に `terraform fmt` を実行 |
 | `gcp` | block: ディスク、インスタンス、プロジェクト、ストレージの削除、`gsutil rm/rb`、Secret Manager の値の出力 |
 | `cloudflare` | block: `wrangler` の deploy / delete / rollback / secret の変更 |
 
@@ -91,6 +91,7 @@ bash <プラグインのディレクトリ>/scripts/trust-verify.sh [プロジ�
 
 - ファイルの全体と SHA-256 を表示し、`yes` と打ったときだけ承認します。
 - 承認はプロジェクトごとに `~/.claude/code-guard/verify-trust/` の下へ残り、ファイルを変えると外れます。
+- 承認するまでは `verify.sh` を走らせず、セッションの開始時と、ターンの終わりに 1 回、知らせます。
 - 承認が及ぶのは `verify.sh` 自身だけです。それが呼ぶファイル (`make`、`npm test`) には及びません。
 
 ### pre-push や CI から呼ぶ
@@ -149,7 +150,12 @@ code-loops (0.3.8 まで) と code-workflow は閉じました。
 
 プロジェクトの `.claude/settings.json` の `enabledPlugins` は、ユーザーの設定より優先されます。Claude がそのファイルを書き換えるのは止まりますが、クローンした時点で入っている設定は止められません。外されたプラグインはフックを動かさないので、code-guard 自身では気づけません。
 
-気づくには、`scripts/check-enabled.sh` を、自分の settings の SessionStart フックに登録します。プロジェクトの settings が `code-guard@...` を `false` にしていて、有効な `code-guard@...` が他に無いときだけ、警告を出します (止めはしません)。
+気づくには、`scripts/check-enabled.sh` を、自分の settings の SessionStart フックに登録します。次のどちらかのときだけ、警告を出します (止めはしません)。
+
+- プロジェクトの settings が `code-guard@...` を `false` にしていて、有効な `code-guard@...` が他に無い
+- プロジェクトの settings で `disableAllHooks` が true
+
+登録の手順です。
 
 1. `scripts/check-enabled.sh` を `~/.claude/hooks/code-guard-check-enabled.sh` にコピーします。
 2. `~/.claude/settings.json` に次を足します。

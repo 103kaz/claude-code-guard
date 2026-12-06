@@ -69,7 +69,7 @@ All on by default. Turn one off when its policy does not fit how you work. Secre
 | Pack | Decisions |
 |---|---|
 | `github` | block: `gh secret set/delete`, `gh repo delete`, `gh release delete`, `gh pr merge --admin/--auto`, changing `gh api` calls. ask: `gh pr merge`, `gh workflow run`, `gh release create` |
-| `terraform` | block: `destroy`, `import`, `taint`, state changes, `-auto-approve`. ask: `apply` of a saved plan |
+| `terraform` | block: `destroy`, `import`, `taint`, state changes, `-auto-approve`. ask: `apply` of a saved plan. Runs `terraform fmt` after a `.tf` file is edited |
 | `gcp` | block: deleting disks, instances, projects, storage, `gsutil rm/rb`, printing Secret Manager values |
 | `cloudflare` | block: `wrangler` deploy / delete / rollback / secret changes |
 
@@ -91,6 +91,7 @@ bash <plugin dir>/scripts/trust-verify.sh [project dir]
 
 - It shows the whole file and its SHA-256, and approves only when you type `yes`.
 - The approval is kept per project under `~/.claude/code-guard/verify-trust/` and ends when the file changes.
+- Until you approve it, the script is not run, and you are told when the session opens and once at the end of a turn.
 - It covers `verify.sh` itself, not the files it calls (`make`, `npm test`).
 
 ### Calling it from pre-push or CI
@@ -149,7 +150,12 @@ Change them in the `/plugin` settings screen. Only user and managed settings are
 
 `enabledPlugins` in the project's `.claude/settings.json` overrides the user's settings. Claude's own edits to that file are stopped, but a setting that arrived with a cloned repository is not. A switched-off plugin runs no hooks, so code-guard cannot notice this itself.
 
-To notice, register `scripts/check-enabled.sh` as a SessionStart hook in your own settings. It warns (it does not block) only when the project's settings turn `code-guard@...` off and no other enabled `code-guard@...` remains.
+To notice, register `scripts/check-enabled.sh` as a SessionStart hook in your own settings. It warns (it does not block) only in one of these cases:
+
+- the project's settings turn `code-guard@...` off and no other enabled `code-guard@...` remains
+- the project's settings set `disableAllHooks` to true
+
+To register it:
 
 1. Copy `scripts/check-enabled.sh` to `~/.claude/hooks/code-guard-check-enabled.sh`.
 2. Add this to `~/.claude/settings.json`:
