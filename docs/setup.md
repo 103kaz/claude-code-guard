@@ -75,6 +75,63 @@ claude plugin uninstall code-guard@claude-code-guard
 
 Or choose **Uninstall** in the plugin's details in `/plugin`.
 
+## When a repository switches the plugin off
+
+`enabledPlugins` in the project's `.claude/settings.json` overrides the user's settings. Claude's own edits to that file are stopped, but a setting that arrived with a cloned repository is not. A switched-off plugin runs no hooks, so code-guard cannot notice this itself.
+
+To notice, register `scripts/check-enabled.sh` as a SessionStart hook in your own settings. It warns (it does not block) only in one of these cases:
+
+- the project's settings turn `code-guard@...` off and no other enabled `code-guard@...` remains
+- the project's settings set `disableAllHooks` to true
+
+To register it:
+
+1. Copy `scripts/check-enabled.sh` to `~/.claude/hooks/code-guard-check-enabled.sh`.
+2. Add this to `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "bash \"$HOME/.claude/hooks/code-guard-check-enabled.sh\"" } ] }
+    ]
+  }
+}
+```
+
+- Claude cannot write to `~/.claude`, so do this yourself. It needs `jq`.
+- It reads only the project's two settings files, not managed settings. To make the setting impossible to override, put `enabledPlugins` in managed settings.
+
+## Using it with the sandbox
+
+The sandbox limits writes and network at the OS level; code-guard stops operations by what they mean. They do different jobs, so they work together. A plugin cannot configure the sandbox, so put it in your own settings:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": ["gh pr *", "gh issue *", "gh api *", "gh run *", "gh auth status"],
+    "network": { "allowedDomains": ["github.com"] }
+  }
+}
+```
+
+- Whether a remote is empty is decided with `git ls-remote`. If the remote host is not in `allowedDomains`, it fails and the guard blocks.
+- Adjust `excludedCommands` to the `gh` subcommands you use. A pattern matches only at the start of a command. A compound command such as `cd x && gh pr view` runs inside the sandbox, so run an excluded command on its own.
+- Checked with Claude Code 2.1.293 and the settings above.
+
+## Calling the verify check from pre-push or CI
+
+To run the same check from `.githooks/pre-push` or CI, keep `.claude/verify.sh` as a thin entry and put the check in `scripts/verify.sh`:
+
+```bash
+#!/bin/bash
+exec "${CLAUDE_PROJECT_DIR:-.}/scripts/verify.sh"
+```
+
+If `scripts/verify.sh` changes after you approved the entry, it runs without a new confirmation. Use this only in repositories whose content you trust. In a cloned repository, write the check directly in `.claude/verify.sh`.
+
 ## When something does not work
 
 | Symptom | Cause and fix |
@@ -82,7 +139,7 @@ Or choose **Uninstall** in the plugin's details in `/plugin`.
 | `claude plugin install` fails because the marketplace is unknown | Add it first: `claude plugin marketplace add https://github.com/103kaz/claude-code-guard.git` |
 | `/code-guard:...` is an unknown skill, or the guards do not stop anything | The session was opened before the install. Start a new session |
 | Everything a guard covers is blocked and the message names `jq` or `perl` | Install the missing tool (`brew install jq` on macOS) |
-| A project turned the plugin off | See [When a repository switches the plugin off](../README.md#when-a-repository-switches-the-plugin-off) |
+| A project turned the plugin off | See [When a repository switches the plugin off](#when-a-repository-switches-the-plugin-off) |
 | An error message from Claude Code | Open the **Errors** tab in `/plugin`, and see [Troubleshoot plugins](https://code.claude.com/docs/en/plugins/troubleshooting) |
 
 ## Next
