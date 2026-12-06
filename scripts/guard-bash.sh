@@ -702,7 +702,7 @@ fi
 # rm -r in the working tree is asked (untracked files cannot be restored even with git; same as git clean).
 # No confirmation when every target is a build artifact or a temp directory. A variable ($dir) has unknown contents, so it is asked
 # git rm --cached only takes files out of the index, so it is not asked
-rm_targets="$(perl -ne 'while (/(?:^|[\s;&|(])rm\s+((?:-\S+\s+)*)([^;&|<>]*)/g) { my ($o, $a) = ($1, $2); next unless $o =~ /(^|\s)(-[A-Za-z]*[rR]|--recursive)/; next if $o =~ /--cached/; for (split " ", $a) { s/^["\x27]|["\x27]$//g; print "$_\n" } }' <<<"$cmd_msg" 2>/dev/null)"
+rm_targets="$(perl -ne 'while (/(?:^|[\s;&|(])rm\s+((?:-\S+\s+)*)([^;&|<>]*)/g) { my ($o, $a) = ($1, $2); next unless $o =~ /(^|\s)(-[A-Za-z]*[rR]|--recursive)/; my ($lc) = $o =~ /.*--((?:no-)?cached)\b/s; next if defined $lc && $lc eq "cached"; for (split " ", $a) { s/^["\x27]|["\x27]$//g; print "$_\n" } }' <<<"$cmd_msg" 2>/dev/null)"
 if [ -n "$rm_targets" ]; then
   # The root or the home directory anywhere in the list, after -- or long options too (rm -rf -- ~, rm --recursive /)
   while IFS= read -r t; do
@@ -726,26 +726,39 @@ elif grep -Eq "${P}launchctl[[:space:]]+(bootstrap|load|enable)([[:space:]]|$)" 
   add_ask "launchctl registration / crontab / defaults write: leaves machine settings behind. Confirm the user has OKed this in chat before approving"
 fi
 # Operations that cannot be undone, or that publish or delete outside the repository, are asked. Printed text is emptied (cmd_inert)
-if grep -Eq "${GIT}(reflog[[:space:]]+(expire|delete)|filter-branch|filter-repo|prune|gc[^|;&]*--prune[= ](now|all)|update-ref[^|;&]*[[:space:]](-d|--delete))([[:space:]\"';&|]|$)" <<<"$cmd_inert"; then
-  add_ask "git reflog expire / prune / gc --prune / filter-branch / filter-repo / update-ref -d: makes commits unrecoverable. Confirm the user has OKed this in chat before approving"
-fi
-# A tool's global options (npm -w pkg, kubectl -n prod, docker -H host) come before the subcommand, so the subcommand is searched for in the same segment.
-# --dry-run is an exemption only as a bare word, or =client / =server for kubectl; --no-dry-run or --dry-run=false is a real run
-if { grep -Eq "${P}(npm|pnpm|yarn)[[:space:]]([^|;&]*[[:space:]])?publish([[:space:]]|$)" <<<"$cmd_inert" \
-     && ! { grep -Eq "[[:space:]]--dry-run([[:space:]]|$)" <<<"$cmd_inert" && ! grep -Eq "[[:space:]]--(no-dry-run|dry-run=)" <<<"$cmd_inert"; }; } \
-   || { grep -Eq "${P}kubectl[[:space:]]([^|;&]*[[:space:]])?delete([[:space:]]|$)" <<<"$cmd_inert" \
-        && ! grep -Eq "[[:space:]]--dry-run(=client|=server)?([[:space:]]|$)" <<<"$cmd_inert"; } \
-   || grep -Eq "${P}docker[[:space:]]([^|;&]*[[:space:]])?((system|volume|image|container|network|builder|buildx)[[:space:]]+prune|volume[[:space:]]+rm)([[:space:]]|$)" <<<"$cmd_inert"; then
-  add_ask "npm publish / kubectl delete / docker prune or volume rm: publishes or deletes outside the repository. Confirm the user has OKed this in chat before approving"
-fi
-# dd to /dev/null, zero, stdout, stderr and tty is harmless; any other device is a disk
-if { grep -Eq "${P}dd[[:space:]]([^|;&]*[[:space:]])?of=[\"']?/dev/" <<<"$cmd_inert" \
-     && ! grep -Eq "${P}dd[[:space:]]([^|;&]*[[:space:]])?of=[\"']?/dev/(null|zero|stdout|stderr|tty)[\"']?([[:space:]]|$)" <<<"$cmd_inert"; } \
-   || grep -Eq "${P}(mkfs(\.[a-z0-9]+)?|wipefs)([[:space:]]|$)" <<<"$cmd_inert" \
-   || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([^|;&]*)[[:space:]][\"']?/+\*?[\"']?([[:space:]]|$)" <<<"$cmd_inert" \
-   || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?[\"']?/+\*?[\"']?[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([[:space:]]|$)" <<<"$cmd_inert"; then
-  add_ask "dd of=/dev/ / mkfs / wipefs / chmod -R or chown -R on /: overwrites a disk or changes the whole system. Confirm the user has OKed this in chat before approving"
-fi
+# Every rule reads one segment at a time (cut at && || ; & | ( ) { } and backticks), so a word right before a separator ends
+# (npm publish;) and a dry-run or a safe device in another segment cannot excuse a real run in this one
+irrev_segs="$(perl -pe 's/&&|\|\||[;&|(){}`]/\n/g' <<<"$cmd_inert")"
+while IFS= read -r seg; do
+  [ -n "$seg" ] || continue
+  if grep -Eq "${GIT}(reflog[[:space:]]+(expire|delete)|filter-branch|filter-repo|prune|gc[^|;&]*--prune[= ](now|all)|update-ref[^|;&]*[[:space:]](-d|--delete))([[:space:]\"']|$)" <<<"$seg"; then
+    add_ask "git reflog expire / prune / gc --prune / filter-branch / filter-repo / update-ref -d: makes commits unrecoverable. Confirm the user has OKed this in chat before approving"
+  fi
+  # A tool's global options (npm -w pkg, kubectl -n prod, docker -H host) come before the subcommand
+  # --dry-run is an exemption only as one bare word (or =client / =server for kubectl); --no-dry-run, --dry-run=false and a second
+  # --dry-run (the last one wins) are a real run
+  dry_n="$(grep -oE "[[:space:]]--(no-)?dry-run" <<<"$seg" | wc -l)"
+  if { grep -Eq "${P}(npm|pnpm|yarn)[[:space:]]([^|;&]*[[:space:]])?publish([[:space:]]|$)" <<<"$seg" \
+       && ! { [ "$dry_n" -eq 1 ] && grep -Eq "[[:space:]]--dry-run([[:space:]]|$)" <<<"$seg"; }; } \
+     || { grep -Eq "${P}kubectl[[:space:]]([^|;&]*[[:space:]])?delete([[:space:]]|$)" <<<"$seg" \
+          && ! { [ "$dry_n" -eq 1 ] && grep -Eq "[[:space:]]--dry-run(=client|=server)?([[:space:]]|$)" <<<"$seg"; }; } \
+     || grep -Eq "${P}docker[[:space:]]([^|;&]*[[:space:]])?((system|volume|image|container|network|builder|buildx)[[:space:]]+prune|volume[[:space:]]+rm)([[:space:]]|$)" <<<"$seg"; then
+    add_ask "npm publish / kubectl delete / docker prune or volume rm: publishes or deletes outside the repository. Confirm the user has OKed this in chat before approving"
+  fi
+  # dd to /dev/null, zero, stdout, stderr and tty is harmless; any other device is a disk (every of= in the dd is read)
+  dd_bad=""
+  if grep -Eq "${P}dd[[:space:]]" <<<"$seg"; then
+    dd_bad="$(grep -oE "of=[\"']?/dev/[^[:space:]\"']*" <<<"$seg" | grep -Ev "^of=[\"']?/dev/(null|zero|stdout|stderr|tty)$" | head -n 1)"
+  fi
+  # A path that is the root: /, //, /., /./, /.., /*
+  ROOT_PATH="[\"']?/+(\\.{0,2}/+)*\\.{0,2}\\*?[\"']?"
+  if [ -n "$dd_bad" ] \
+     || grep -Eq "${P}(mkfs(\.[a-z0-9]+)?|wipefs)([[:space:]]|$)" <<<"$seg" \
+     || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([^|;&]*)[[:space:]]${ROOT_PATH}([[:space:]]|$)" <<<"$seg" \
+     || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?${ROOT_PATH}[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([[:space:]]|$)" <<<"$seg"; then
+    add_ask "dd of=/dev/ / mkfs / wipefs / chmod -R or chown -R on /: overwrites a disk or changes the whole system. Confirm the user has OKed this in chat before approving"
+  fi
+done <<<"$irrev_segs"
 
 [ -n "$ambiguous" ] && soft_block "$ambiguous"
 [ -n "$soft_reason" ] && add_ask "$soft_reason"
