@@ -376,6 +376,16 @@ check $ALLOW "ssh imac 'printf \"%b\\n\" \"- git push と * [ ] が並ぶ文章\
 check $ALLOW "ssh imac 'printf \"%b\\n\" \"- git push --delete と [ ] と * の文章\" \"\\x2a [ ] git push --delete\" >> ~/notes/バックログ.md'"
 check $ALLOW "ssh imac 'mkdir -p ~/notes/d && printf \"%b\\n\" \"git push --delete feat/x * [ ]\" >> ~/notes/d/a.md'"
 check $ALLOW "ssh imac 'echo \"git push origin :* [ ]\" > ~/notes/a.md'"
+# printf -v は変数名の添字の中のコマンド置換を実行する。-v を含むオプションは、引用符の有無によらず空にしない
+check $BLOCK "printf \"-v\" 'a[\$(git push origin main)]' '%s' x"
+check $BLOCK "printf -v 'a[\$(git push origin main)]' '%s' x"
+check $BLOCK "printf '-vx' 'a[\$(git push origin main)]' '%s' x"
+check $BLOCK "ssh h 'printf \"-v\" \"a[\$(git push origin main)]\" x'"
+check $ASK   "printf \"-v\" 'a[\$(git push origin --delete feat/x)]' '%s' x"
+check $ASK   "printf -v 'a[\$(git push origin --delete feat/x)]' '%s' x"
+check $ASK   "printf '-vx' 'a[\$(git push origin --delete feat/x)]' '%s' x"
+check $ASK   "ssh h 'printf \"-v\" \"a[\$(git push origin --delete feat/x)]\" x'"
+check $ALLOW "printf \"- git push と * の文章\\n\""
 # 引用符で書いた機密値のファイル名は、空にしても読み出しとして止める
 check $BLOCK "ssh h 'cat \".env\"'"
 check $BLOCK "ssh h 'cat \"~/.ssh/id_rsa\"'"

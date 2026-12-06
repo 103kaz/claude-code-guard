@@ -55,7 +55,8 @@ while (1) {
   # a command word
   ($c =~ /\G($cmd)(?=[ \t]|\z|[;|&])/gc or ($ssh and $c =~ /\G(mkdir)(?=[ \t])/gc)) or fail();
   $out .= $1;
-  my $prints = ($1 eq "echo" || $1 eq "printf");   # their arguments are text, not options of a program that could run something
+  my $cmdname = $1;
+  my $prints = ($cmdname eq "echo" || $cmdname eq "printf");   # their arguments are text, not options of a program that could run something
   # arguments
   while ($c =~ /\G($ws)/gc) {
     my $sp = $1;
@@ -71,6 +72,7 @@ while (1) {
       else { last; }
     }
     if (!$got) { pos($c) = pos($c) - length($sp); last; }   # whitespace before a separator or the end
+    fail() if $cmdname eq "printf" && $actual =~ /\A-[^ \t]*v/;   # printf -v NAME runs a command substitution inside a subscript of NAME
     fail() unless $prints || option_ok($raw, $actual);
     $out .= $sp . $arg;
   }
