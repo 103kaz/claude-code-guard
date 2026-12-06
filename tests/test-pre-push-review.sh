@@ -35,6 +35,8 @@ check 0 "$repo" "git commit -m 'note git push hook'"
 check 0 "$repo" 'grep "git push" f'
 check 0 "$repo" 'git push --dry-run origin x'
 check 0 "$repo" 'git push --delete origin x'
+check 0 "$repo" 'git push origin :x'
+check 0 "$repo" 'git push origin :x :y'
 check 0 "$repo" 'git push --tags'
 check 2 "$repo" 'git push origin x'
 check 0 "$repo" 'git push origin x'

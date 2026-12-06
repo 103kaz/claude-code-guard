@@ -346,7 +346,7 @@ while IFS= read -r segment; do
 
   # Pushes that do not publish commits. Only the words of the push itself count.
   push_args=$(printf '%s' "$masked" | grep -oE "${push_re}.*" | head -1 | sed -E "s/^${push_re}//")
-  tags_only=0 positional=0 exempt=0 skip_next=0
+  tags_only=0 positional=0 deletions=0 exempt=0 skip_next=0
   for word in $push_args; do
     if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi # the target of a redirection
     case $word in
@@ -355,10 +355,13 @@ while IFS= read -r segment; do
       *'>' | *'<') skip_next=1 ;; # a redirection (>, 2>, <) with its target as the next word
       *'>'* | *'<'*) ;; # a redirection with its target attached (>/dev/null)
       -*) ;;
+      :?*) positional=$((positional + 1)) deletions=$((deletions + 1)) ;;
       *) positional=$((positional + 1)) ;;
     esac
   done
   [ "$exempt" = 1 ] && continue
+  # Only ":branch" refspecs after the remote delete branches and send nothing.
+  [ "$deletions" -ge 1 ] && [ "$deletions" -eq $((positional - 1)) ] && continue
   # --tags alone (or with just a remote) sends tags; with a branch it sends that too.
   [ "$tags_only" = 1 ] && [ "$positional" -le 1 ] && continue
 

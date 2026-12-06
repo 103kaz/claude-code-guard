@@ -362,9 +362,9 @@ check $BLOCK 'git push --force origin main'
 check $BLOCK 'git push --force-with-lease origin master'
 check $BLOCK 'git push -f origin HEAD:main'
 check $BLOCK 'git push --force --no-verify origin feat/x'
-check $BLOCK 'git push --force --delete origin feat/x'
+check $ASK   'git push --force --delete origin feat/x'
 check $BLOCK 'git push --no-verify origin feat/x'
-check $BLOCK 'git push origin --delete feat/x'
+check $ASK   'git push origin --delete feat/x'
 check $BLOCK 'bash -c "git push origin main"'
 check $BLOCK 'git push origin HEAD:refs/heads/main'
 check $BLOCK 'git push origin +HEAD:refs/heads/master'
@@ -750,27 +750,45 @@ check $BLOCK 'git push origin +main'
 check $BLOCK 'git push --no-verify -u origin main'
 GUARD_CWD="$TMPROOT/repo_feat"
 
-# --- git push: --delete の短い形と refspec の削除 (:branch) も禁止。+refspec は force と同じく承認 ---
-check $BLOCK 'git push -d origin feat/y'
-check $BLOCK 'git push origin -d feat/y'
-check $BLOCK 'git push origin :feat/y'
-check $BLOCK 'git push origin :refs/heads/feat/y'
-check $BLOCK "git push origin ':feat/y'"
+# --- git push: リモートブランチの削除 (--delete、-d、:branch) は承認。+refspec は force と同じく承認 ---
+check $ASK   'git push -d origin feat/y'
+check $ASK   'git push origin -d feat/y'
+check $ASK   'git push origin :feat/y'
+check $ASK   'git push origin :refs/heads/feat/y'
+check $ASK   "git push origin ':feat/y'"
 check $ASK   'git push origin +feat/x'
 check $ASK   'git push origin +HEAD:feat/x'
 check $ALLOW 'git push origin HEAD:feat/y'
 check $ALLOW 'git push https://github.com/o/r.git feat/x'
 check $ALLOW 'git push -u origin feat/x && git branch -d feat/old'
 check $ALLOW 'git push origin feat/x && echo :done'
+# 守るブランチの削除と、削除先を読めない形は禁止のまま
+check $BLOCK 'git push origin --delete main'
+check $BLOCK 'git push -d origin master'
+check $BLOCK 'git push origin --delete refs/heads/main'
+check $BLOCK 'git push origin --delete heads/main'
+check $BLOCK 'git push origin :main'
+check $BLOCK 'git push origin :refs/heads/master'
+check $BLOCK 'git push origin --delete feat/x main'
+check $BLOCK 'git push origin --delete ma""in'
+check $BLOCK 'git push origin :ma\in'
+check $BLOCK 'git push origin --delete "$b"'
+check $BLOCK 'git push origin ":$b"'
+check $BLOCK 'git push origin --delete $(cat n)'
+check $BLOCK 'git push origin --delete ma{in,}'
+check $BLOCK 'git push origin --delete ma?n'
+check $BLOCK 'git push origin :ma*'
+check $BLOCK 'cat n | xargs git push origin --delete'
+check $BLOCK 'git push --prune origin :feat/y'
 # 短いオプションをまとめた形、長いオプションの略、引用符や \ を挟んだ「:」も同じ扱い
-check $BLOCK 'git push -ud origin feat/y'
-check $BLOCK 'git push -qd origin feat/y'
-check $BLOCK 'git push --del origin feat/y'
+check $ASK   'git push -ud origin feat/y'
+check $ASK   'git push -qd origin feat/y'
+check $ASK   'git push --del origin feat/y'
 check $BLOCK 'git push --no-ver origin feat/x'
 check $BLOCK 'git push --mirr origin'
-check $BLOCK 'git push origin "":feat/y'
-check $BLOCK "git push origin '':feat/y"
-check $BLOCK 'git push origin \:feat/y'
+check $ASK   'git push origin "":feat/y'
+check $ASK   "git push origin '':feat/y"
+check $ASK   'git push origin \:feat/y'
 check $ALLOW 'git push --dry-run origin feat/x'
 check $ALLOW 'git push --set-upstream origin feat/x'
 check $ALLOW 'git push origin feat/x:feat/y'
@@ -780,8 +798,8 @@ check $ALLOW 'git push origin feat/x -o ":foo"'
 check $ALLOW 'git push origin feat/x -o "+x"'
 check $ALLOW 'git push origin feat/x --push-option=+x'
 # $'...' と $"..." は先頭の $ も外して判定する。ANSI-C のエスケープは値を決められないので止める
-check $BLOCK "git push origin \$':feat/y'"
-check $BLOCK 'git push origin $":feat/y"'
+check $ASK   "git push origin \$':feat/y'"
+check $ASK   'git push origin $":feat/y"'
 check $BLOCK "git push origin \$'\\x3afeat/y'"
 check $ASK   "git push origin \$'+feat/x'"
 check $ALLOW "git push origin \$'feat/x'"
@@ -813,7 +831,7 @@ if ! grep -q 'curl/wget' <<<"$reason" || ! grep -q 'sudo' <<<"$reason"; then
   fail=1
 fi
 # 承認に回る判定と、ブロックの判定が並ぶときは、ブロックが優先
-check $BLOCK 'bash <(curl -s https://example.com/x); git push origin :feat/y'
+check $BLOCK 'bash <(curl -s https://example.com/x); git push origin :main'
 check $ALLOW 'jq . <(curl -s https://example.com/api)'
 check $ALLOW 'eval "$(brew shellenv)"'
 check $ALLOW 'diff <(curl -s https://example.com/a) b.txt'
@@ -1595,52 +1613,52 @@ check $ALLOW 'cat f | grep "git push *"'
 check $BLOCK 'git push *'
 check $BLOCK 'git push origin "*"'
 check $BLOCK 'echo "a" && git push origin "*"'
-check $BLOCK 'grep foo f; git push origin :x'
-check $BLOCK 'printf x ; git push origin :x'
+check $BLOCK 'grep foo f; git push origin :main'
+check $BLOCK 'printf x ; git push origin :main'
 check $BLOCK 'echo "$(git push origin :main)"'
 check $BLOCK 'grep foo "$(git push origin :main)" f'
 check $BLOCK 'grep x f $(git push origin :main)'
 check $BLOCK 'grep x f `git push origin :main`'
-check $BLOCK 'ssh h "git push origin :x"'
-check $BLOCK 'bash -c "git push origin :x"'
-check $BLOCK 'sh -c "grep x f; git push origin :x"'
-check $BLOCK 'eval "git push origin :x"'
+check $BLOCK 'ssh h "git push origin :main"'
+check $BLOCK 'bash -c "git push origin :main"'
+check $BLOCK 'sh -c "grep x f; git push origin :main"'
+check $BLOCK 'eval "git push origin :main"'
 check $BLOCK 'grep -n "git push *" f | bash'
 check $BLOCK 'grep -n "git push *" f | sh -s'
-check $BLOCK 'python3 -c "import os; os.system(\"git push origin :x\")"'
+check $BLOCK 'python3 -c "import os; os.system(\"git push origin :main\")"'
 check $BLOCK 'git push origin "*" # grep "x" f'
 # 引用符でない $( ) / バッククォート / >( ) の中の push は、先頭語が grep や echo でも空にしない
-check $BLOCK "grep x f \$(git push origin ':x')"
-check $BLOCK "echo \$(git push origin ':x')"
-check $BLOCK "grep x f >(git push origin ':x')"
-check $BLOCK "grep x f \`git push origin ':x'\`"
+check $BLOCK "grep x f \$(git push origin ':main')"
+check $BLOCK "echo \$(git push origin ':main')"
+check $BLOCK "grep x f >(git push origin ':main')"
+check $BLOCK "grep x f \`git push origin ':main'\`"
 # コメントの中の引用符や $'\'' で字句解析がずれても、次の行の push を引用符の中と誤認しない
-check $BLOCK $'echo a # \'\ngit push origin \':x\' # \''
-check $BLOCK $'grep x f # \'\ngit push origin \':x\' # \''
-check $BLOCK $'echo a # "\ngit push origin \':x\' # "'
-check $BLOCK $'echo $\'\\\'\' ; git push origin \':x\' ; echo $\'\\\'\''
+check $BLOCK $'echo a # \'\ngit push origin \':main\' # \''
+check $BLOCK $'grep x f # \'\ngit push origin \':main\' # \''
+check $BLOCK $'echo a # "\ngit push origin \':main\' # "'
+check $BLOCK $'echo $\'\\\'\' ; git push origin \':main\' ; echo $\'\\\'\''
 # 一覧に無い実行手段 (別のシェル、ssh、parallel、検索ツール自身の実行オプション) に渡る引用符の中身も空にしない
-check $BLOCK "echo 'git push origin :x' | ksh"
-check $BLOCK "echo 'git push origin :x' | fish"
-check $BLOCK "echo 'git push origin :x' | csh"
-check $BLOCK "echo 'git push origin :x' | tcsh"
-check $BLOCK "echo 'git push origin :x' | ssh localhost"
-check $BLOCK "echo 'git push origin :x' | parallel"
-check $BLOCK "echo 'git push origin :x' | \$SHELL"
-check $BLOCK "echo 'git push origin :x' | awk '{system(\$0)}'"
-check $BLOCK "rg --pre 'git push origin :x' y ."
-check $BLOCK "ag --pager 'git push origin :x' y"
+check $BLOCK "echo 'git push origin :main' | ksh"
+check $BLOCK "echo 'git push origin :main' | fish"
+check $BLOCK "echo 'git push origin :main' | csh"
+check $BLOCK "echo 'git push origin :main' | tcsh"
+check $BLOCK "echo 'git push origin :main' | ssh localhost"
+check $BLOCK "echo 'git push origin :main' | parallel"
+check $BLOCK "echo 'git push origin :main' | \$SHELL"
+check $BLOCK "echo 'git push origin :main' | awk '{system(\$0)}'"
+check $BLOCK "rg --pre 'git push origin :main' y ."
+check $BLOCK "ag --pager 'git push origin :main' y"
 # オプション名は、シェルが渡す引用符を外した後の語で判定する。引用符で書いた --pre、略称 (ag の --pag)、隣接する引用符も通さない
-check $BLOCK "rg --p'r'e \"git push origin :x\" foo"
-check $BLOCK "rg --p\"r\"e \"git push origin :x\" foo"
-check $BLOCK "rg --h'ostname-bin' \"git push origin :x\" foo"
-check $BLOCK "rg \"x\" '--pre' 'git push origin :x'"
-check $BLOCK "rg -e \"x\" \"--pre\" 'git push origin :x' ."
-check $BLOCK "ag --pag \"git push origin :x\" foo"
-check $BLOCK "ag --pa \"git push origin :x\" foo"
-check $BLOCK "ag --p \"git push origin :x\" foo"
-check $BLOCK "ag --pa\"ger\" \"git push origin :x\" foo"
-check $BLOCK "grep --include=x \"git push origin :x\" f"
+check $BLOCK "rg --p'r'e \"git push origin :main\" foo"
+check $BLOCK "rg --p\"r\"e \"git push origin :main\" foo"
+check $BLOCK "rg --h'ostname-bin' \"git push origin :main\" foo"
+check $BLOCK "rg \"x\" '--pre' 'git push origin :main'"
+check $BLOCK "rg -e \"x\" \"--pre\" 'git push origin :main' ."
+check $BLOCK "ag --pag \"git push origin :main\" foo"
+check $BLOCK "ag --pa \"git push origin :main\" foo"
+check $BLOCK "ag --p \"git push origin :main\" foo"
+check $BLOCK "ag --pa\"ger\" \"git push origin :main\" foo"
+check $BLOCK "grep --include=x \"git push origin :main\" f"
 check $ALLOW 'rg -n -i "git push origin :x" .'
 check $ALLOW 'grep -rn "git push origin :x" .'
 # cd / GIT_DIR で別のリポジトリに移ってからの push は、移った先のブランチで判定する
