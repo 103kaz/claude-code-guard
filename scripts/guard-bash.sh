@@ -89,6 +89,9 @@ if grep -Eq "${P}(git([[:space:]]+-[^[:space:]]+)*[[:space:]]+(commit|tag)|gh[[:
     | MSGFLAGS="$msg_flags" perl -0pe 'my $dq = qr/"(?:[^"\\\$\x60]|\\.|\$(?!\())*"/; s/(?<=\s)($ENV{MSGFLAGS})([ =])($dq|\x27[^\x27]*\x27)/$1$2""/gs' \
     | perl -0pe 'my $dq = qr/"(?:[^"\\\$\x60]|\\.|\$(?!\())*"/; 1 while s/((?:^|[;&|\n])[ \t]*gh[ \t]+(?:pr|issue)[ \t]+(?:create|edit|comment|review|close)(?:[^;&|"\x27\n]|"(?:[^"\\]|\\.)*"|\x27[^\x27]*\x27)*?[ \t])(-b|-t)([ =])($dq|\x27[^\x27]*\x27)/$1-X$2$3""/s' 2>/dev/null)" || cmd_msg="$cmd"
 fi
+# A segment that only asks for help or a dry run (wrangler deploy --dry-run, terraform apply -help, git push --dry-run) changes
+# nothing, so it is emptied (lib/drop-noop.pl) before the deploy / apply / delete / push rules read the command. A failed run keeps it
+cmd_noop="$(perl "${BASH_SOURCE[0]%/*}/lib/drop-noop.pl" <<<"$cmd_msg" 2>/dev/null)" && cmd_msg="$cmd_noop"
 # cmd_inert: the command with text that is only printed or searched taken out, for the rules that look for a command WORD
 # (terraform apply, wrangler delete, gcloud ... delete, rm -r /, a mutating gh api, secret file names). Message text and
 # heredoc bodies are already gone (cmd_msg); when the whole command is only searches and prints (lib/blank-printed.pl), the
@@ -147,7 +150,7 @@ if grep -Eiq '(^|[^$[:alnum:]_-])[[:alnum:]_-]+\.(pem|key)([[:space:]"'"'"';|&)]
   block "access to secret files (*.tfvars / .env / *.tfstate / *token*.txt / keys) is not allowed"
 fi
 # .env.local / .env.production etc. (.env.example / .sample / .template are allowed) and wrangler .dev.vars
-if grep -Eiq '(^|[/[:space:]"'"'"'<>=:])(\.env\.[A-Za-z0-9._-]+|\.dev\.vars(\.[A-Za-z0-9_-]+)?)([[:space:]"'"'"';|&)]|$)' <<<"$(perl -pe 's/\.env\.(example|sample|template)/.env-ok/gi' <<<"$cmd_msg")"; then
+if grep -Eiq '(^|[/[:space:]"'"'"'<>=:])(\.env\.[A-Za-z0-9._-]+|\.dev\.vars(\.[A-Za-z0-9_-]+)?)([[:space:]"'"'"';|&)]|$)' <<<"$(perl -pe 's/\.env(\.[A-Za-z0-9_-]+)?\.(example|sample|template)(?![A-Za-z0-9._-])/.env-ok/gi' <<<"$cmd_msg")"; then
   block "access to secret files (.env.* / .dev.vars) is not allowed"
 fi
 # Globs and brace expansion build a secret name the rules above cannot see (cat .en?, cat .e{n,x}v, --include=*.tfvars).
@@ -567,7 +570,7 @@ if grep -Eq "${P}gh[[:space:]]+api[[:space:]]+graphql([[:space:]]|$)" <<<"$cmd" 
    && grep -Eq "query=[\"']?(\\$|@)" <<<"$cmd"; then
   soft_block "gh api graphql with a query taken from a variable or a file (a mutation cannot be ruled out)"
 fi
-if grep -Eq 'gh([^|;&]*)[[:space:]](secret[[:space:]]+(set|delete)|variable[[:space:]]+delete|repo[[:space:]]+delete|release[[:space:]]+delete)' <<<"$cmd"; then
+if grep -Eq 'gh([^|;&]*)[[:space:]](secret[[:space:]]+(set|delete)|variable[[:space:]]+delete|repo[[:space:]]+delete|release[[:space:]]+delete)' <<<"$cmd_inert"; then
   block "changing GitHub secrets and deleting repos / releases are not allowed"
 fi
 # Visibility can make a private repository public (gh api to the same setting is not allowed either)
@@ -632,6 +635,12 @@ gh_api_settings_ok() {
     *) return 1 ;;
   esac
 }
+# gh_api_resolve_ok <command>: 0 only for a lone gh api graphql call whose single-quoted query is resolveReviewThread mutations
+# (marking review threads as resolved) and nothing else: no other flag, no expansion, no second command
+gh_api_resolve_ok() {
+  local re="^[[:space:]]*gh[[:space:]]+api[[:space:]]+graphql[[:space:]]+(-f|--raw-field)[[:space:]]+query='mutation[[:space:]]*\\{([[:space:]]*([a-z][A-Za-z0-9]*:[[:space:]]*)?resolveReviewThread\\(input:[[:space:]]*\\{threadId:[[:space:]]*\"PRRT_[A-Za-z0-9_-]+\"\\}\\)[[:space:]]*\\{[[:space:]]*thread[[:space:]]*\\{[[:space:]]*isResolved[[:space:]]*\\}[[:space:]]*\\})+[[:space:]]*\\}'[[:space:]]*\$"
+  [[ "$1" =~ $re ]]
+}
 # Mutating gh api calls can bypass ask and block rules, so they are blocked (GET only).
 # Exception: a lone call to a repository-settings path (the repo itself, rulesets, private-vulnerability-reporting, vulnerability-alerts, actions/permissions)
 # is allowed with approval. Methods and fields are narrowed per path (gh_api_settings_ok)
@@ -641,6 +650,8 @@ if grep -Eiq "${P}gh[[:space:]]+api([^|;&]*)[[:space:]](-X|--method)[[:space:]=]
                && ! grep -Eiq 'mutation|--input' <<<"$cmd_inert"; }; }; then
   if [ "$(wc -l <<<"$cmd_inert" | tr -d ' ')" -le 1 ] && gh_api_settings_ok "$cmd"; then
     add_ask "gh api (repository settings change): confirm the user has OKed this repository and setting in chat before approving"
+  elif [ "$(wc -l <<<"$cmd_inert" | tr -d ' ')" -le 1 ] && gh_api_resolve_ok "$cmd"; then
+    add_ask "gh api graphql resolveReviewThread: confirm the user has OKed resolving these review threads in chat before approving"
   else
     block "mutating gh api requests (POST/PUT/PATCH/DELETE, -f/-F/--input) are not allowed (except a lone call to a repository-settings path)"
   fi
@@ -680,9 +691,9 @@ fi
 #   - an interpreter later that reads its program from stdin (no arguments, or -). curl | jq | perl -ne '...' reads data
 PIPE_WRAP="((sudo|env|command|exec|nohup|nice)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)*([^[:space:]|;&]*/)?"
 PIPE_INTERP="(python[0-9.]*|perl|ruby|node|deno|bun|php|lua|osascript)"
-if grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}(ba|z|da|k|c|tc|fi)?sh([[:space:]\"';&|)]|$)" <<<"$cmd" \
-   || grep -Eq "(curl|wget)[^;&|]*(\|[[:space:]]*(sudo[[:space:]]+)?(tee|cat)([[:space:]][^;&|]*)?)*\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}([[:space:]\"';&|)]|$)" <<<"$cmd" \
-   || grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}[[:space:]]*(-[[:space:]]*)?([;&|)]|$)" <<<"$cmd"; then
+if grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}(ba|z|da|k|c|tc|fi)?sh([[:space:]\"';&|)\`]|$)" <<<"$cmd_inert" \
+   || grep -Eq "(curl|wget)[^;&|]*(\|[[:space:]]*(sudo[[:space:]]+)?(tee|cat)([[:space:]][^;&|]*)?)*\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}([[:space:]\"';&|)\`]|$)" <<<"$cmd_inert" \
+   || grep -Eq "(curl|wget)([^;&]*)\|[[:space:]]*${PIPE_WRAP}${PIPE_INTERP}[[:space:]]*(-[[:space:]]*)?([;&|)\`]|$)" <<<"$cmd_inert"; then
   block "piping curl/wget output into a shell or interpreter is not allowed (do not run code from an untrusted source)"
 fi
 # Forms other than a pipe: process substitution (bash <(curl ...)) and passing fetched text to bash -c / eval (bash -c "$(curl ...)").
@@ -698,7 +709,8 @@ if grep -Eq "${P}rm[[:space:]]+(-[A-Za-z]+[[:space:]]+)*-[A-Za-z]*[rR][A-Za-z]*[
 fi
 # rm -r in the working tree is asked (untracked files cannot be restored even with git; same as git clean).
 # No confirmation when every target is a build artifact or a temp directory. A variable ($dir) has unknown contents, so it is asked
-rm_targets="$(perl -ne 'while (/(?:^|[\s;&|(])rm\s+((?:-\S+\s+)*)([^;&|<>]*)/g) { my ($o, $a) = ($1, $2); next unless $o =~ /(^|\s)(-[A-Za-z]*[rR]|--recursive)/; for (split " ", $a) { s/^["\x27]|["\x27]$//g; print "$_\n" } }' <<<"$cmd_msg" 2>/dev/null)"
+# git rm --cached only takes files out of the index, so it is not asked
+rm_targets="$(perl -ne 'while (/(?:^|[\s;&|(])rm\s+((?:-\S+\s+)*)([^;&|<>]*)/g) { my ($o, $a) = ($1, $2); next unless $o =~ /(^|\s)(-[A-Za-z]*[rR]|--recursive)/; my ($lc) = $o =~ /.*--((?:no-)?cached)\b/s; next if defined $lc && $lc eq "cached"; for (split " ", $a) { s/^["\x27]|["\x27]$//g; print "$_\n" } }' <<<"$cmd_msg" 2>/dev/null)"
 if [ -n "$rm_targets" ]; then
   # The root or the home directory anywhere in the list, after -- or long options too (rm -rf -- ~, rm --recursive /)
   while IFS= read -r t; do
@@ -721,6 +733,42 @@ elif grep -Eq "${P}launchctl[[:space:]]+(bootstrap|load|enable)([[:space:]]|$)" 
      || grep -Eq "${P}defaults[[:space:]]+(-currentHost[[:space:]]+)?(write|delete)([[:space:]]|$)" <<<"$cmd"; then
   add_ask "launchctl registration / crontab / defaults write: leaves machine settings behind. Confirm the user has OKed this in chat before approving"
 fi
+# Operations that cannot be undone, or that publish or delete outside the repository, are asked. Printed text is emptied (cmd_inert)
+# Every rule reads one segment at a time (cut at && || ; & | ( ) and backticks), so a word right before a separator ends
+# (npm publish;) and a dry-run or a safe device in another segment cannot excuse a real run in this one
+irrev_segs="$(perl -pe 's/&&|\|\||[;&|()`]/\n/g' <<<"$cmd_inert")"
+while IFS= read -r seg; do
+  [ -n "$seg" ] || continue
+  if grep -Eq "${GIT}(reflog[[:space:]]+(expire|delete)|filter-branch|filter-repo|prune|gc[^|;&]*--prune[= ](now|all)|update-ref[^|;&]*[[:space:]](-d|--delete))([[:space:]\"']|$)" <<<"$seg"; then
+    add_ask "git reflog expire / prune / gc --prune / filter-branch / filter-repo / update-ref -d: makes commits unrecoverable. Confirm the user has OKed this in chat before approving"
+  fi
+  # A tool's global options (npm -w pkg, kubectl -n prod, docker -H host) come before the subcommand
+  # --dry-run is an exemption only as one bare word (or =client / =server for kubectl); --no-dry-run, --dry-run=false and a second
+  # --dry-run (the last one wins) are a real run
+  dry_n="$(grep -oE "[[:space:]]--(no-)?dry-run" <<<"$seg" | wc -l)"
+  if { grep -Eq "${P}(npm|pnpm|yarn)[[:space:]]([^|;&]*[[:space:]])?publish([[:space:]]|$)" <<<"$seg" \
+       && ! { [ "$dry_n" -eq 1 ] && grep -Eq "[[:space:]]--dry-run([[:space:]]|$)" <<<"$seg"; }; } \
+     || { grep -Eq "${P}kubectl[[:space:]]([^|;&]*[[:space:]])?delete([[:space:]]|$)" <<<"$seg" \
+          && ! { [ "$dry_n" -eq 1 ] && grep -Eq "[[:space:]]--dry-run(=client|=server)?([[:space:]]|$)" <<<"$seg"; }; } \
+     || grep -Eq "${P}docker[[:space:]]([^|;&]*[[:space:]])?((system|volume|image|container|network|builder|buildx)[[:space:]]+prune|volume[[:space:]]+rm)([[:space:]]|$)" <<<"$seg"; then
+    add_ask "npm publish / kubectl delete / docker prune or volume rm: publishes or deletes outside the repository. Confirm the user has OKed this in chat before approving"
+  fi
+  # dd to /dev/null, zero, stdout, stderr and tty is harmless; any other device is a disk (every of= in the dd is read)
+  dd_bad=""
+  if grep -Eq "${P}dd[[:space:]]" <<<"$seg"; then
+    dd_bad="$(grep -oE "of=[\"']?/dev/[^[:space:]\"']*" <<<"$seg" | grep -Ev "^of=[\"']?/dev/(null|zero|stdout|stderr|tty)$" | head -n 1)"
+  fi
+  # A path that is the root: /, //, /., /./, /.., /*
+  # dir/.. (/usr/..) is the root too, and so is a brace list that has / in it ({/,/tmp/x})
+  ROOT_ONE="(\\.{0,2}|[^/[:space:]\"'.{},][^/[:space:]\"'{},]*/+\\.\\.)"
+  ROOT_PATH="([\"']?/+(${ROOT_ONE}/+)*${ROOT_ONE}\\*?[\"']?|[\"']?\\{([^}[:space:]]*,)?/+(,[^}[:space:]]*)?\\}[\"']?)"
+  if [ -n "$dd_bad" ] \
+     || grep -Eq "${P}(mkfs(\.[a-z0-9]+)?|wipefs)([[:space:]]|$)" <<<"$seg" \
+     || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([^|;&]*)[[:space:]]${ROOT_PATH}([[:space:]]|$)" <<<"$seg" \
+     || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?${ROOT_PATH}[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([[:space:]]|$)" <<<"$seg"; then
+    add_ask "dd of=/dev/ / mkfs / wipefs / chmod -R or chown -R on /: overwrites a disk or changes the whole system. Confirm the user has OKed this in chat before approving"
+  fi
+done <<<"$irrev_segs"
 
 [ -n "$ambiguous" ] && soft_block "$ambiguous"
 [ -n "$soft_reason" ] && add_ask "$soft_reason"

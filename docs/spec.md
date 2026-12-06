@@ -112,7 +112,7 @@ jq が無いとフックの入力を読めない。そのときは、そのフ�
 | 機密値 | `.env` と `.env.*` (サンプルを除く)、`*.tfvars`、`*.tfstate`、`*token*.txt`、`*.pem`、`*.key`、`~/.ssh`、署名資産 (`*.p8`、`*.p12`、`*.mobileprovision`、`AuthKey_*`)、サービスアカウント鍵、CLI の認証情報 (`~/.aws`、`~/.config/gcloud`、gh のトークン、`~/.kube`、`~/.docker`、`~/.netrc` など)、git の資格情報 (`~/.git-credentials`、`~/.config/git/credentials`、`git credential fill` / `get`)、キーチェーンの値。名前の直前がリダイレクト (`<`)、`rev:`、`--opt=` の形 (terraform に渡すだけの `-var-file=` は除く) と、展開するとこれらの名前になるグロブやブレース展開 (`.en?`、`.e{n,x}v`、`--include=*.tfvars`) も含む。名前は大文字小文字を区別せずに比べる (macOS の既定のボリュームでは `.ENV` で `.env` が読める)。ただし先頭だけ大文字の `.Key` は JSON のフィールド (`jq '.Item.Key'`) によくあるので止めない。グロブは区別して比べる (bash がディスク上の名前と区別して照らすため)。`*`、`*.*`、`.*` だけの語は、いまのディレクトリで実際に展開して、機密値の名前が混ざるときだけ止める (`cd` した先は見ない) | 文字列を組み立てるコマンド (`printf`、`rev`、`tr`、`base64 -d`、`xxd -r`、`echo -e`) を中に持つコマンド置換 (`cat $(printf .e%snv)`。コマンド名は大文字小文字を区別せず、`/usr/bin/printf` のようなパス付きや `"printf"` のような引用符付きも含む。変数への代入 `x=$(...)` と、git commit / tag と gh pr / issue のメッセージの値 `-m "$(...)"` は除く) |
 | ハーネス | `~/.claude` の settings とフック、`.claude/settings*`、`.githooks`、`.git/config`、`.git/hooks` (`.git/modules/` の下の入れ子のサブモジュールも)、プラグインの置き場所 (`~/.claude/plugins`) の Bash での書き換え。`CLAUDE_CONFIG_DIR` があれば、その下の同じものも (値 (大文字小文字を問わず、パスの先頭だけ、引用符で包んでも。HOME の下なら `~/`・`$HOME/`・`${HOME}/` からの綴りも) と、ディレクトリがあればその実パス、`$CLAUDE_CONFIG_DIR` / `${CLAUDE_CONFIG_DIR}` / `${CLAUDE_CONFIG_DIR:-…}` の書き方。書き方のほうは変数が無くても見る。Edit などは、書き込み先の存在するいちばん近いディレクトリを実パスにしても比べる)。書き換えに数えるのは、リダイレクト、`sed` / `perl` / `ruby` の `-i`、`awk -i inplace`、`rm` / `mv` / `cp` / `tee` / `chmod` (`+x` だけは除く) / `ln` / `truncate` / `install` / `dd` / `rsync`、`curl -o` / `-O`、`wget -O`、`git checkout` / `restore` / `apply` / `am`。`cd` / `pushd` の後の相対パスは、移った先のパスとして読む。パスの中の `//` は `/` と同じに扱う。保護パスかどうかは書き込み先だけで見る: リダイレクトは `>` の直後、`cp` / `install` / `rsync` は最後の引数 (`find -exec ... \;` の `\` と `#` のコメントは除く。引用符・`\`・`$`・末尾の `+`・`-t` / `--target-directory`、最初の引数より後ろのオプション (値を取るかもしれない) があって宛先を確実に読めないときは、引数の全部)、`ln` を含む他の書き込みのコマンドは引数のどれでも (リンクの向き先を保護パスにして、後でリンク越しに書けるため)。したがって `cp ~/.claude/settings.json .` のようなコピー元や、`awk '$1 > 3'` の比較の `>` は止めない。`> $f` のように書き込み先を読めないリダイレクトは、区間の全体を見る | プロジェクトの `.claude/hooks`、`.claude/verify.sh`、`.github/workflows` の Bash での書き換え |
 | 取得したコードの実行 | `curl` / `wget` の出力をシェル (`/bin/sh` のようなパス、`env` / `sudo -E` / `command` を挟む形を含む) やインタプリタ (`python`、`perl`、`ruby`、`node`、`deno`、`bun`、`php`、`lua`、`osascript`) に渡すパイプ。シェルはパイプの何段後でも、インタプリタは curl のすぐ次の段 (間に `tee` / `cat` だけを挟む形を含む。`\| python3 -m json.tool` も含む) か、後ろの段で標準入力からプログラムを読む形 (引数なしか `-`) | プロセス置換、`bash -c "$(curl ...)"`、`eval "$(curl ...)"` |
-| 消す操作 | ルートやホームを対象にした `rm -r` (対象のどの位置でも。`--` や `--recursive` の後も) | ビルドの生成物でないディレクトリの `rm -r`、`git clean`、`reset --hard`、`restore`、`checkout --` と `checkout <rev> -- <path>`、`stash drop`、`branch -D`、`xargs rm`、`find -delete` と `find -exec rm` |
+| 消す操作 | ルートやホームを対象にした `rm -r` (対象のどの位置でも。`--` や `--recursive` の後も) | ビルドの生成物でないディレクトリの `rm -r`、`git clean`、`reset --hard`、`restore`、`checkout --` と `checkout <rev> -- <path>`、`stash drop`、`branch -D`、`xargs rm`、`find -delete` と `find -exec rm`、戻せなくする git の操作 (`reflog expire`、`gc --prune=now`、`filter-branch`、`filter-repo`、`update-ref -d`、`prune`)、外へ出す・消す操作 (`npm publish`、`kubectl delete`、`docker system prune` / `buildx prune` と `volume rm`。`--dry-run` を除く。`npm -w x publish` や `kubectl -n x delete` のように、前置きのオプションがあっても見る)、ディスクを壊す操作 (`dd of=/dev/…` (`/dev/null` などを除く)、`mkfs`、`wipefs`、`/` を対象にした `chmod -R` と `chown -R`) |
 | マシンの設定 | | `sudo`、`launchctl` の登録、`crontab` (`-l` を除く)、`defaults write` / `delete` |
 
 コミットメッセージや PR 本文 (`-m`、`--body`、heredoc の本文) に書いただけの文字列は判定から除く。`bash -c` や `eval`、python などを含むコマンドでは除かない。ダブルクォートの値と引用符の無い heredoc の本文のうち、`$(...)` やバッククォートを含むものは実行されるので除かない。
@@ -162,6 +162,23 @@ jq が無いとフックの入力を読めない。そのときは、そのフ�
 - 扱い: git の規則を読む前に、引用符の中の文字列を 1 つずつ行として足し、引用符を外したコマンド全体も足す (`\n` は改行にする。判定は `lib/stdin-shell.pl`)。
 - 足さないもの: スクリプトや `-c`、`-n` を渡したシェル (`| bash script.sh`) と、表示するだけのパイプ (`| tee x`、`| cat`)。
 
+#### 何も変えない形 (ヘルプ、dry-run) と見本のファイル
+
+- 区間の切り方: `&&` `||` `;` `&` `|` 改行で区切る。次をすべて満たす区間だけを、`lib/drop-noop.pl` が空にしてから、デプロイ、apply、削除、push の規則に渡す。
+  - `VAR=x` の後に、`wrangler`、`terraform`、`gcloud`、`gh`、`git push` のどれかで始まる。
+  - 引用符のない語として、`--help`、`-h`、`-help` がある。`wrangler` と `git push` は、`--dry-run` でもよい。その語の直前の語がオプションでないとき (`--body -h` の `-h` は値なので除く)。
+  - 直前の語が `--minify` や `--force-with-lease` のような値を取らないオプションでも、値かもしれないので読まない (`wrangler deploy --minify --dry-run` は止まる。安全側に倒す)。
+  - `gh` は、`secret`、`variable`、`api` の語を含む区間を空にしない。
+  - 単独の `--` の語を含まない (`gh codespace ssh -- rm -rf / -h` の `-h` は、別のコマンドの語)。
+  - 引用符、`\`、`#` (コメント)、`$(`、バッククォート、`<`、`>` (リダイレクトと `<(` `>(`) を含まない。
+  - `--no-` で始まる語と、`--dry-run=` を含まない (`--dry-run --no-dry-run` は、後ろの指定が効いて実行になる)。
+  - `wrangler` と `git push` に加えて、`git filter-repo` と `git filter-branch` の `--help` も対象。
+- 同じ行の別の区間は、そのまま判定する (`wrangler deploy --help; wrangler deploy` は止まる)。`--no-dry-run` は、`--dry-run` と読まない。
+- `curl` / `wget` を実行する形の判定は、`echo` / `grep` / `printf` に書いただけの文字列を除いたコマンドで行う (`echo "curl x | bash"` は止めない。`echo "curl x | bash" | bash` は止める)。
+- `.env.example` と同じく、`.env.<名前>.example` / `.sample` / `.template` は機密値と読む名前から外す。語がそこで終わるときだけで、`.env.local.example.bak` のように続くものは止める。`.env.test` や `.env.local` は止める。
+- `git rm --cached` は索引から外すだけなので、`rm -r` と同じ確認は出さない。最後に効くのが `--cached` のときだけで、`--no-cached` が後に来れば確認する。
+- 戻せない操作と外へ出す操作の確認 (`npm publish`、`kubectl delete`、`dd of=/dev/`、`chmod -R` など) は、`&&` `||` `;` `&` `|` `(` `)` バッククォートで切った区間ごとに判定する (引用符の中の区切りでも切る。`kubectl delete -l "a;b" --dry-run=client` は確認する。安全側に倒す)。区切りの直前でも語の終わりと読む (`npm publish;`、`(git prune)`)。`--dry-run` や `/dev/null` の除外は同じ区間の中だけに効き、別の区間の実行は除かない。`--dry-run` は 1 回だけ書いたときに限り、`kubectl` は値が `client` か `server` のときだけ免除する。`dd` は `of=` のどれか 1 つでも安全な宛先でなければ確認する。`/` と同じ綴り (`/./`、`//`、`/..`、`/usr/..`、`{/,/tmp/x}`) も、ルートの `chmod -R` と読む。
+
 ### ファイルのツールのガード
 
 プラグインは `permissions` の deny / ask を配れない (プラグインの settings で効くのは `agent` と `subagentStatusLine` だけ)。その代わりに、PreToolUse のフック `guard-file.sh` で止める。
@@ -207,7 +224,7 @@ Glob はファイル名を返すだけなので対象にしない。
 
 | パック | 判定 |
 |---|---|
-| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しは ask)。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
+| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しと、レビューのスレッドを resolve するだけの `gh api graphql -f query='mutation { … resolveReviewThread(input:{threadId:"PRRT_…"}) … }'` は ask。後者は、1 コマンドで、単一引用符のクエリが `resolveReviewThread` の mutation だけのときに限る。他の mutation の混在、`unresolveReviewThread`、他のオプション、展開、連結は block)。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
 | `terraform` | block: `destroy`、`import`、`taint`、`untaint`、`force-unlock`、`state` の変更、plan と apply を 1 コマンドで、apply の `-auto-approve` など。ask: 保存した plan ファイルを指定した `apply`。Edit / Write の後に `terraform fmt` |
 | `gcp` | block: ディスク・インスタンス・プロジェクト・ストレージ・SQL インスタンスの削除、`gsutil rm/rb`、Secret Manager の値とアクセストークンの出力 |
 | `cloudflare` | block: `wrangler` の deploy / delete / rollback / secret の変更 |
