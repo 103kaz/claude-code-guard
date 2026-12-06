@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: text that only gets printed into a file on another machine (`ssh host 'printf "..." >> file'`, optionally after `mkdir -p`) is no longer read as a `git push`. A sentence that mentioned `git push` together with `*`, `[` or `--delete` was blocked. The inside of the quotes is checked by the same allow-list as `echo` and `printf`; anything else in it keeps the old judgment. A quoted string that starts with `-` is accepted as an argument of `echo` and `printf`.
+
 ## 0.8.1 (2026-12-06)
 
 - **Changed:** `/code-guard:review-loop` no longer asks about an independent review on every run. It skips the review without asking when the diff is documentation only, or small and without risky areas, and says why in the report. Otherwise it asks once, with "run it" recommended.
