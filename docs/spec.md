@@ -106,8 +106,8 @@ jq が無いとフックの入力を読めない。そのときは、そのフ�
 
 | 分類 | block | ask |
 |---|---|---|
-| 守るブランチ | 守るブランチへの push (初回を除く)。守るブランチにいて引数なしの `git push`、`heads/main` (`refs/` を省いた形)、`cd` / `pushd` や `GIT_DIR=` で移った先のリポジトリでの push も含む。`:` だけ (一致するブランチをすべて push) とワイルドカードの refspec | 空のリモートへの初回 push |
-| push の形 | `--no-verify`、`--mirror`、`--delete` (`-d` と `:` で始まる refspec を含む)、`--prune`、`--all` | force push (`+` で始まる refspec を含む) |
+| 守るブランチ | 守るブランチへの push (初回を除く)。守るブランチにいて引数なしの `git push`、`heads/main` (`refs/` を省いた形)、`cd` / `pushd` や `GIT_DIR=` で移った先のリポジトリでの push も含む。`:` だけ (一致するブランチをすべて push) とワイルドカードの refspec。守るブランチの削除 | 空のリモートへの初回 push |
+| push の形 | `--no-verify`、`--mirror`、`--prune`、`--all`。削除先を読めないリモートブランチの削除 (変数、コマンド置換、グロブ、ブレース。xargs などは、削除の指定がコマンドに書かれた場合) | force push (`+` で始まる refspec を含む)。リモートのブランチとタグの削除 (`--delete`、`-d`、`:` で始まる refspec) |
 | フックの回避 | `core.hooksPath` の変更、`git -c` と `--config-env`、`GIT_CONFIG_*`、alias と include の設定、core / alias / include のセクションの削除と名前の変更 (`--remove-section` と新しい書式の `remove-section`)、`HOME=` / `XDG_CONFIG_HOME=` を変えて git を動かすこと、`~/.gitconfig` と `~/.config/git/config` の書き換え、commit / merge / rebase などの `--no-verify` と `commit -n` | |
 | 機密値 | `.env` と `.env.*` (サンプルを除く)、`*.tfvars`、`*.tfstate`、`*token*.txt`、`*.pem`、`*.key`、`~/.ssh`、署名資産 (`*.p8`、`*.p12`、`*.mobileprovision`、`AuthKey_*`)、サービスアカウント鍵、CLI の認証情報 (`~/.aws`、`~/.config/gcloud`、gh のトークン、`~/.kube`、`~/.docker`、`~/.netrc` など)、git の資格情報 (`~/.git-credentials`、`~/.config/git/credentials`、`git credential fill` / `get`)、キーチェーンの値。名前の直前がリダイレクト (`<`)、`rev:`、`--opt=` の形 (terraform に渡すだけの `-var-file=` は除く) と、展開するとこれらの名前になるグロブやブレース展開 (`.en?`、`.e{n,x}v`、`--include=*.tfvars`) も含む。名前は大文字小文字を区別せずに比べる (macOS の既定のボリュームでは `.ENV` で `.env` が読める)。ただし先頭だけ大文字の `.Key` は JSON のフィールド (`jq '.Item.Key'`) によくあるので止めない。グロブは区別して比べる (bash がディスク上の名前と区別して照らすため)。`*`、`*.*`、`.*` だけの語は、いまのディレクトリで実際に展開して、機密値の名前が混ざるときだけ止める (`cd` した先は見ない) | 文字列を組み立てるコマンド (`printf`、`rev`、`tr`、`base64 -d`、`xxd -r`、`echo -e`) を中に持つコマンド置換 (`cat $(printf .e%snv)`。コマンド名は大文字小文字を区別せず、`/usr/bin/printf` のようなパス付きや `"printf"` のような引用符付きも含む。変数への代入 `x=$(...)` と、git commit / tag と gh pr / issue のメッセージの値 `-m "$(...)"` は除く) |
 | ハーネス | `~/.claude` の settings とフック、`.claude/settings*`、`.githooks`、`.git/config`、`.git/hooks` (`.git/modules/` の下の入れ子のサブモジュールも)、プラグインの置き場所 (`~/.claude/plugins`) の Bash での書き換え。`CLAUDE_CONFIG_DIR` があれば、その下の同じものも (値 (大文字小文字を問わず、パスの先頭だけ、引用符で包んでも。HOME の下なら `~/`・`$HOME/`・`${HOME}/` からの綴りも) と、ディレクトリがあればその実パス、`$CLAUDE_CONFIG_DIR` / `${CLAUDE_CONFIG_DIR}` / `${CLAUDE_CONFIG_DIR:-…}` の書き方。書き方のほうは変数が無くても見る。Edit などは、書き込み先の存在するいちばん近いディレクトリを実パスにしても比べる)。書き換えに数えるのは、リダイレクト、`sed` / `perl` / `ruby` の `-i`、`awk -i inplace`、`rm` / `mv` / `cp` / `tee` / `chmod` (`+x` だけは除く) / `ln` / `truncate` / `install` / `dd` / `rsync`、`curl -o` / `-O`、`wget -O`、`git checkout` / `restore` / `apply` / `am`。`cd` / `pushd` の後の相対パスは、移った先のパスとして読む。パスの中の `//` は `/` と同じに扱う。保護パスかどうかは書き込み先だけで見る: リダイレクトは `>` の直後、`cp` / `install` / `rsync` は最後の引数 (`find -exec ... \;` の `\` と `#` のコメントは除く。引用符・`\`・`$`・末尾の `+`・`-t` / `--target-directory`、最初の引数より後ろのオプション (値を取るかもしれない) があって宛先を確実に読めないときは、引数の全部)、`ln` を含む他の書き込みのコマンドは引数のどれでも (リンクの向き先を保護パスにして、後でリンク越しに書けるため)。したがって `cp ~/.claude/settings.json .` のようなコピー元や、`awk '$1 > 3'` の比較の `>` は止めない。`> $f` のように書き込み先を読めないリダイレクトは、区間の全体を見る | プロジェクトの `.claude/hooks`、`.claude/verify.sh`、`.github/workflows` の Bash での書き換え |
@@ -196,6 +196,14 @@ Glob はファイル名を返すだけなので対象にしない。
 
 検証ループは Claude に直させるための仕組みで、強制ではない。`verify.sh` を通さずに終える方法は残る。承認が及ぶのは `verify.sh` 自身で、それが呼ぶファイル (`make`、`npm test`、`bash scripts/ci.sh`) は及ばない。承認は、ループが走らせる直前にハッシュを照らすだけで、照らした後からの差し替えは見ない。ask の判定は補助で、実行時に組み立てた名前は通る。Claude が自分で打つ `bash .claude/verify.sh` は止めない (承認が止めるのは、ループによる自動実行)。
 
+### トークンの消費
+
+コンテキストを食わないように作る。
+
+- ガードと、回の始めを記録するフックは、通ったときは何も出力しない。block と ask のときだけ数行が足される。
+- セッションに常に載るのは、スキル 3 つ (`setup-verify`、`review-loop`、`doc-code-consistency`) の 1 行の説明だけにする。手順の本文は、実行したときだけ読み込まれる。
+- 失敗した `verify.sh` が返すのは、80 行かつ 6000 バイトまでにする。`verify.sh` は成功時に静かで、速く終わるものにする。
+
 ## 設定 (userConfig)
 
 | キー | 型 | 既定 | 内容 |
@@ -237,7 +245,7 @@ Claude が設定を書き換えてガードを緩めることを防ぐため、`
 
 `plugin.json` の `version` を上げて配る。安定したら Anthropic のディレクトリに申請する。
 
-サンドボックスはプラグインから設定できない。README で、サンドボックスと併用する設定例を示す。サンドボックスは OS のレベルで書き込みと通信を絞り、このガードは操作の意味 (main への push、terraform destroy など) で止める。
+サンドボックスはプラグインから設定できない。`docs/setup.md` と `docs/setup.ja.md` で、サンドボックスと併用する設定例を示す。サンドボックスは OS のレベルで書き込みと通信を絞り、このガードは操作の意味 (main への push、terraform destroy など) で止める。
 
 ## テストと CI
 
@@ -259,7 +267,7 @@ Claude が設定を書き換えてガードを緩めることを防ぐため、`
 
 ## 保証しないこと
 
-README の先頭近くに書く。
+README に書く。
 
 - ガードはコマンドの文字列とファイルのパスを見る判定で、サンドボックスではない。python などを経由した同じ操作は止められない。
 - 検証ループは Claude に直させる仕組みで、強制ではない。
@@ -271,7 +279,7 @@ README の先頭近くに書く。
 - 運用ルール (PR の書き方、コミットメッセージ、文章の方針)
 - コードレビューのスキル (`adversarial-review`) と `/retro`、`/address-comments`
 - pre-push の gitleaks
-- サンドボックスの設定 (README の例だけ)
+- サンドボックスの設定 (`docs/setup.md` の例だけ)
 - Windows
 - プロジェクトごとの設定の上書き
 
@@ -307,7 +315,7 @@ This is a policy block, not a hook failure. Do not retry it another way (another
 | 判定 | 文面 |
 |---|---|
 | 守るブランチへの push | `pushing to a protected branch (main) is not allowed. Push a work branch and open a pull request.` |
-| push の形 | `git push with --no-verify, --mirror, --delete (-d) or --all is not allowed.` |
+| push の形 | `git push with --no-verify, --mirror, --prune or --all is not allowed.` |
 | 機密値 | `reading secret files (.env, *.tfvars, *.tfstate, keys) is not allowed.` |
 | CLI の認証情報 | `reading CLI credentials (~/.aws, ~/.config/gcloud, gh tokens, ~/.kube, ~/.docker, ~/.netrc, keychain) is not allowed.` |
 | ハーネス | `changing hooks or settings (~/.claude, .claude/settings*, .githooks, .git/config, .git/hooks) from Bash is not allowed.` |

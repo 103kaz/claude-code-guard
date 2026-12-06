@@ -1,7 +1,7 @@
 #!/bin/bash
 # code-guard: warn when a project's settings switch code-guard off (enabledPlugins false, or disableAllHooks true).
 # The plugin cannot run this itself: a plugin that is switched off runs no hooks. Register it as a SessionStart hook in the
-# user's own settings (~/.claude/settings.json), outside the plugin. See "A repository can switch the plugin off" in the README.
+# user's own settings (~/.claude/settings.json), outside the plugin. See "When a repository switches the plugin off" in docs/setup.md.
 # Stays quiet when another code-guard id is still enabled after the settings are merged (user, then project).
 # Prints a systemMessage (for the user) and additionalContext (for Claude) only when a project settings file disables it. Never blocks.
 # When you change this, add cases to tests/test-check-enabled.sh and run it.

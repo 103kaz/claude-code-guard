@@ -399,8 +399,13 @@ if grep -Eq "${GIT}(commit|merge|am|rebase|cherry-pick|revert|pull)([^|;&]*)[[:s
   block "git commit / merge with --no-verify (commit -n) is not allowed (it skips the git hooks)"
 fi
 # git also accepts abbreviated long options (--del, --no-ver) and combined short options (-ud)
-if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](--no-v[a-z]*|--mi[a-z]*|--de[a-z]*|--pru[a-z]*|--all?|-[A-Za-z]*d[A-Za-z]*)([^[:alnum:]-]|$)" <<<"$cmd_msg"; then
-  block "git push --no-verify / --mirror / --delete (-d) / --prune / --all is not allowed"
+if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](--no-v[a-z]*|--mi[a-z]*|--pru[a-z]*|--all?)([^[:alnum:]-]|$)" <<<"$cmd_msg"; then
+  block "git push --no-verify / --mirror / --prune / --all is not allowed"
+fi
+# Deleting a remote branch (--delete, -d, here; a ":branch" refspec below) is asked. A protected branch stays blocked
+push_delete=0
+if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](--de[a-z]*|-[A-Za-z]*d[A-Za-z]*)([^[:alnum:]-]|$)" <<<"$cmd_msg"; then
+  push_delete=1
 fi
 # Stripping the quotes below would turn grep -n "git push *" f into grep -n git push * f, which reads like a push. When the whole
 # command is only searches and prints (an allow-list: lib/blank-printed.pl), the quoted strings are emptied first. Any other
@@ -419,7 +424,7 @@ if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]]\\\$'[^']*\\\\" <<<"$cmd_msg"; then
 fi
 # A refspec starting with ":" (git push origin :feat/x) deletes the remote branch, like --delete
 if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]]:[^[:space:]:]" <<<"$cmd_refspec"; then
-  block "git push with a refspec starting with a colon (deleting a remote branch) is not allowed"
+  push_delete=1
 fi
 # A lone ":" pushes all matching branches, a protected one included
 if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]]\+?:([[:space:]]|$)" <<<"$cmd_refspec"; then
@@ -438,12 +443,27 @@ wild_hit="$(PROT="$PROTECTED_LIST" perl -ne 'next unless /\bgit\b[^;&|\n]*?\spus
 if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]]([^[:space:]]*\{[^[:space:]]*,[^[:space:]]*\}|[^[:space:]]*\\\$[@*])" <<<"$cmd_refspec"; then
   soft_block "git push with brace expansion or \$@ / \$* in an argument: the push target cannot be read"
 fi
+# The deletion rules read the command with line continuations joined, fd redirections (2>&1, whose & would end the
+# push) and quotes removed, so ma""in, "--delete" and a push inside ssh h "..." count
+cmd_del="$(perl -0pe 's/\\\n//g; s/\d*[<>]&\s*[^\s;&|<>]*|&>>?|>\|/ > /g; s{(["\x27])([^"\x27\s]*)\1}{my ($q,$w)=($1,$2); $w =~ tr/;&|/_/; "$q$w$q"}ge' <<<"$cmd_scan" | sed -E "s/(^|[[:space:]])(-o|--push-option)([[:space:]]+|=)(\"[^\"]*\"|'[^']*'|[^[:space:]]+)//g; s/\\\$([\"'])/\\1/g; s/[\"'\\\\]//g")"
+[ -n "$cmd_del" ] || cmd_del="$cmd_refspec"
+if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](--de[a-z]*|-[A-Za-z]*d[A-Za-z]*|\+?:[^[:space:]:][^[:space:]]*)([[:space:])<>;&|]|$)" <<<"$cmd_del"; then
+  push_delete=1
+fi
+if [ "$push_delete" = 1 ] && grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]:+]((refs/)?heads/)?(${PROTECTED_RE})([[:space:];&|)<>]|$)" <<<"$cmd_del"; then
+  block "deleting a protected branch (${PROTECTED_LIST}) is not allowed"
+fi
+# A deletion whose target is built by the shell could remove a protected branch, so it is not asked but blocked
+if [ "$push_delete" = 1 ] && grep -Eq "${GIT_PUSH}([^|;&]*)[\$\`*?{[]" <<<"$cmd_del"; then
+  block "git push deleting a remote branch whose name cannot be read (variable, substitution, glob or braces) is not allowed"
+fi
 # xargs, parallel and find -exec add arguments read at run time (echo main | xargs git push origin,
 # find -name main -exec git push origin {} \;), so the target cannot be read either.
 # The command runs up to the next unquoted ; & | or newline, so a git push inside sh -c '...' or at a path counts.
 # Names are matched without case (macOS finds XARGS as xargs)
 if perl -ne 'while (/(?:^|[\s;&|(`"\x27\/])(?:xargs|parallel|find\b[^;&|\n]*?\s-(?:exec|execdir|ok|okdir))\b((?:"[^"]*"|\x27[^\x27]*\x27|[^;&|\n"\x27])*)/gi) {
       my $a = $1; if ($a =~ /(?:^|[\s"\x27\/;&|(])git\b[^;&|]*?\spush\b/i) { $f = 1 } } END { exit($f ? 0 : 1) }' <<<"$cmd_msg" 2>/dev/null; then
+  [ "$push_delete" = 1 ] && block "deleting a remote branch through xargs / parallel / find -exec is not allowed (the name cannot be read)"
   soft_block "git push run by xargs / parallel / find -exec: the push target is added at run time and cannot be read"
 fi
 if grep -Eq "${GIT_PUSH}([[:space:]\"';&|)]|$)" <<<"$cmd_msg"; then
@@ -511,7 +531,7 @@ if grep -Eq "${GIT_PUSH}([[:space:]\"';&|)]|$)" <<<"$cmd_msg"; then
     # First-push exception: no remote-tracking ref locally AND the remote itself has no branch (ls-remote exit 2),
     # allow with approval unless forced. An unreachable remote or any other result blocks
     first_push=0
-    if [ -z "$(git_at for-each-ref --count=1 refs/remotes 2>/dev/null)" ] \
+    if [ "$push_delete" = 0 ] && [ -z "$(git_at for-each-ref --count=1 refs/remotes 2>/dev/null)" ] \
        && ! grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](-f|--force|--force-with-lease)([[:space:]=]|$)|[[:space:]]\+[^[:space:]]" <<<"$cmd_msg"; then
       GIT_TERMINAL_PROMPT=0 perl -e 'alarm 15; exec @ARGV' env ${push_gitdir:+GIT_DIR="$push_gitdir"} git -C "$push_dir_eff" ls-remote --exit-code --heads "${push_pos[0]:-origin}" >/dev/null 2>&1
       [ $? = 2 ] && first_push=1
@@ -528,6 +548,10 @@ fi
 if grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]](-f|--force|--force-with-lease)" <<<"$cmd_msg" \
    || grep -Eq "${GIT_PUSH}([^|;&]*)[[:space:]]\+[^[:space:]]" <<<"$cmd_refspec"; then
   add_ask "git push --force: overwrites remote history. Confirm the user has OKed a force push of this branch in chat before approving"
+fi
+
+if [ "$push_delete" = 1 ]; then
+  add_ask "git push deleting a remote branch: commits only on it can be lost. Confirm the user has OKed deleting this branch in chat before approving"
 fi
 
 # Ordinary push to a work branch (no force): ask only when confirm_push is on

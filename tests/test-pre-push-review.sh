@@ -13,7 +13,7 @@ commit a
 fail=0
 # A PATH without jq, to test the fallback that parses the JSON by hand.
 mkdir "$work/nojq-bin"
-for tool in bash git sed grep cat cut find shasum head mkdir awk wc tail tr; do
+for tool in bash git sed grep cat cut find shasum head mkdir awk wc tail tr sort; do
   ln -s "$(command -v "$tool")" "$work/nojq-bin/$tool"
 done
 # check <expected exit> <cwd> <command>; set NOJQ=1 to run the hook without jq
@@ -35,6 +35,13 @@ check 0 "$repo" "git commit -m 'note git push hook'"
 check 0 "$repo" 'grep "git push" f'
 check 0 "$repo" 'git push --dry-run origin x'
 check 0 "$repo" 'git push --delete origin x'
+check 0 "$repo" 'git push origin :x'
+check 0 "$repo" 'git push origin :x :y'
+check 0 "$repo" "git push origin ':x'"
+check 0 "$repo" 'git push --del origin x'
+check 0 "$repo" 'git push -ud origin x'
+check 2 "$repo" 'git push origin :x x'
+check 2 "$repo" 'git push -od origin x'
 check 0 "$repo" 'git push --tags'
 check 2 "$repo" 'git push origin x'
 check 0 "$repo" 'git push origin x'
@@ -340,4 +347,91 @@ if [ -e "$work/data/verify/old.count" ]; then echo "ok   cleanup leaves the veri
 if [ -n "$(ls "$work/data/pre-push" 2>/dev/null)" ]; then echo "ok   record under CLAUDE_PLUGIN_DATA/pre-push"; else echo "FAIL record not under pre-push"; fail=1; fi
 # The block message names this plugin's skills only.
 if block_text | grep -q 'code-loops'; then echo "FAIL message mentions code-loops"; fail=1; else echo "ok   message has no code-loops"; fi
+
+# A push of another branch than the checked-out one is judged although upstream already has HEAD.
+others=$work/others
+git init -q -b main "$others"
+ocommit() { git -C "$others" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
+ocommit a
+git init -q --bare "$work/others.git"
+git -C "$others" remote add origin "$work/others.git"
+git -C "$others" push -q -u origin main 2>/dev/null
+git -C "$others" branch pushed
+git -C "$others" switch -q -c feat
+ocommit b
+git -C "$others" switch -q main
+check 0 "$others" 'git push'
+check 0 "$others" 'git push origin pushed'
+check 2 "$others" 'git push origin feat'
+check 0 "$others" 'git push origin feat'
+check 2 "$others" 'git push origin "feat:other"'
+check 2 "$others" 'git push origin +refs/heads/feat'
+check 2 "$others" 'git push --all origin'
+check 0 "$others" 'git push --all origin'
+# A new commit on that branch asks again although HEAD did not move.
+git -C "$others" switch -q feat
+ocommit c
+git -C "$others" switch -q main
+check 2 "$others" 'git push origin feat'
+check 2 "$others" 'git push --all origin'
+# A closing paren or backtick is not part of the ref; the same holds without jq.
+check 2 "$others" '(git push origin feat)'
+# shellcheck disable=SC2016 # the backticks are for the hook to see
+check 2 "$others" 'echo `git push -q origin feat`'
+NOJQ=1 check 2 "$others" 'git push -v origin feat'
+# A redirection attached to the ref is not part of it; comments, option values and redirection targets are not refs.
+check 2 "$others" 'git push origin feat>/dev/null'
+check 0 "$others" 'git push origin main # later feat'
+check 0 "$others" 'git push origin main -o "note about feat"'
+check 0 "$others" 'git push origin main > feat'
+check 2 "$others" 'git push "origin" feat "--no-progress"'
+# The grace for fix commits does not cover another branch's commits that came after the block.
+ocommit m1
+printf '%s\n' '{"type":"user"}' '{"type":"assistant"}' >"$transcript"
+TRANSCRIPT=$transcript check 2 "$others" 'git push --mirror origin2'
+review
+ocommit m2
+git -C "$others" switch -q -c late
+ocommit l1
+git -C "$others" switch -q main
+TRANSCRIPT=$transcript check 2 "$others" 'git push --mirror origin2'
+# Digits at the end of a branch name are not the file descriptor of a redirection.
+git -C "$others" push -q origin main 2>/dev/null
+git -C "$others" branch v2 late
+check 2 "$others" 'git push origin v2>/dev/null'
+# A lone : (or +:) sends every branch that the remote has too; a branch only here is not sent.
+matching=$work/matching
+git init -q -b main "$matching"
+mcommit() { git -C "$matching" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
+mcommit a
+git init -q --bare "$work/matching.git"
+git -C "$matching" remote add origin "$work/matching.git"
+git -C "$matching" push -q -u origin main 2>/dev/null
+git -C "$matching" switch -q -c localonly
+mcommit b
+git -C "$matching" switch -q main
+check 0 "$matching" 'git push origin :'
+git -C "$matching" switch -q -c feat main
+git -C "$matching" push -q origin feat 2>/dev/null
+mcommit c
+git -C "$matching" switch -q main
+check 2 "$matching" 'git push origin :'
+check 2 "$matching" 'git push origin +:'
+# The word after an option that takes a value is that value, not a ref.
+check 0 "$matching" 'git push origin main -o feat'
+check 0 "$matching" 'git push origin main -o "feat"'
+check 0 "$matching" 'git push origin main -qo feat'
+check 0 "$matching" 'git push origin main --push-option feat'
+check 0 "$matching" 'git push --repo feat main'
+check 2 "$matching" 'git push -o "a b" feat'
+check 2 "$matching" 'git push origin -o "" feat'
+check 2 "$matching" "git push origin -o '' feat"
+check 2 "$matching" 'git push -ofoo feat'
+check 2 "$matching" 'git push --push-option=x feat'
+# A quoted # starts a branch name, not a comment.
+git -C "$matching" branch '#hash' localonly
+check 2 "$matching" "git push origin '#hash'"
+check 2 "$matching" 'git push origin "#hash:other"'
+check 0 "$matching" "git push origin main # '#hash'"
+check 0 "$matching" 'git push origin main -o "#hash"'
 exit $fail
