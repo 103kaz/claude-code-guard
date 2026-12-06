@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 (2026-12-06)
 
-- Fixed: text that only gets printed into a file on another machine (`ssh host 'printf "..." >> file'`, optionally after `mkdir -p`) is no longer read as a `git push`. A sentence that mentioned `git push` together with `*`, `[` or `--delete` was blocked. The inside of the quotes is checked by the same allow-list as `echo` and `printf`; anything else in it keeps the old judgment. A quoted string that starts with `-` is accepted as an argument of `echo` and `printf`.
+- Fixed: text that only gets printed into a file on another machine (`ssh host 'printf "..." >> file'`, optionally after `mkdir -p`) is no longer read as a `git push`. A sentence that mentioned `git push` together with `*`, `[` or `--delete` was blocked. The inside of the quotes is checked by the same allow-list as `echo` and `printf`; anything else in it keeps the old judgment. A quoted string that starts with `-` is accepted as an argument of `echo` and `printf`, except a `printf` word that starts with `-` and contains `v` (`printf -v` runs a command substitution in the subscript of the variable name; this also closes the unquoted `-v` case, which was let through before).
 
 ## 0.8.1 (2026-12-06)
 
