@@ -95,7 +95,7 @@ fi
 # quoted strings are emptied too: echo "terraform destroy" and grep -rn "wrangler delete" docs/ do not run those commands.
 # Any other command keeps its text, and a failed run keeps the command as it is
 cmd_inert="$cmd_msg"
-if grep -Eq "${P}(grep|egrep|fgrep|rg|ag|echo|printf)[[:space:]]" <<<"$cmd_msg"; then
+if grep -Eq "${P}(grep|egrep|fgrep|rg|ag|echo|printf)[[:space:]]|^[[:space:]]*ssh[[:space:]]" <<<"$cmd_msg"; then
   cmd_inert="$(perl "${BASH_SOURCE[0]%/*}/lib/blank-printed.pl" <<<"$cmd_msg" 2>/dev/null)" || cmd_inert="$cmd_msg"
   [ -n "$cmd_inert" ] || cmd_inert="$cmd_msg"
 fi
@@ -411,7 +411,7 @@ fi
 # command is only searches and prints (an allow-list: lib/blank-printed.pl), the quoted strings are emptied first. Any other
 # command keeps its text, so nothing that was stopped before is let through. A failed run keeps the command as it is
 cmd_scan="$cmd_msg"
-if grep -Eq "${P}(grep|egrep|fgrep|rg|ag|echo|printf)[[:space:]]" <<<"$cmd_msg"; then
+if grep -Eq "${P}(grep|egrep|fgrep|rg|ag|echo|printf)[[:space:]]|^[[:space:]]*ssh[[:space:]]" <<<"$cmd_msg"; then
   cmd_scan="$(perl "${BASH_SOURCE[0]%/*}/lib/blank-printed.pl" <<<"$cmd_msg" 2>/dev/null)" || cmd_scan="$cmd_msg"
   [ -n "$cmd_scan" ] || cmd_scan="$cmd_msg"
 fi

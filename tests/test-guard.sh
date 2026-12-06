@@ -371,6 +371,20 @@ check $BLOCK 'git push origin +HEAD:refs/heads/master'
 check $ALLOW 'git push origin HEAD:refs/heads/feat/main-menu'
 # 文面に "git push" と書いてあるだけで、コマンドではないもの
 check $ALLOW 'echo "git push origin main は禁止"'
+# ssh で別のマシンに文章を書き足すだけのコマンド (worklog) の文面は、push に読まない
+check $ALLOW "ssh imac 'printf \"%b\\n\" \"- git push と * [ ] が並ぶ文章\" >> ~/notes/a.md'"
+check $ALLOW "ssh imac 'printf \"%b\\n\" \"- git push --delete と [ ] と * の文章\" \"\\x2a [ ] git push --delete\" >> ~/notes/バックログ.md'"
+check $ALLOW "ssh imac 'mkdir -p ~/notes/d && printf \"%b\\n\" \"git push --delete feat/x * [ ]\" >> ~/notes/d/a.md'"
+check $ALLOW "ssh imac 'echo \"git push origin :* [ ]\" > ~/notes/a.md'"
+# 中身が文章だけと確かめられないものは、今までどおり判定する
+check $BLOCK "ssh imac 'git push --delete origin main'"
+check $BLOCK "ssh imac 'printf x; git push origin main'"
+check $BLOCK "ssh imac 'printf x && git push --delete origin main'"
+check $BLOCK "ssh imac 'printf \"x\" >> ~/a.md; git push origin main'"
+check $BLOCK "ssh imac 'printf \"\$(git push origin main)\" >> ~/a.md'"
+check $BLOCK "ssh imac 'printf \"git push * x\" | bash'"
+check $BLOCK "ssh imac 'printf \"git push --delete main\" >> ~/a.md' ; git push origin main"
+check $BLOCK "ssh imac \"git push --delete origin main\""
 check $ALLOW 'git commit -m "fix: git push --no-verify を止める"'
 check $ALLOW 'gh pr create --title x --body "git push origin main の扱い"'
 # gitleaks dir (と detect --no-git) は gitignore 済みの機密ファイルまで読むので止める。gitleaks git は許す
