@@ -376,6 +376,11 @@ check $ALLOW "ssh imac 'printf \"%b\\n\" \"- git push と * [ ] が並ぶ文章\
 check $ALLOW "ssh imac 'printf \"%b\\n\" \"- git push --delete と [ ] と * の文章\" \"\\x2a [ ] git push --delete\" >> ~/notes/バックログ.md'"
 check $ALLOW "ssh imac 'mkdir -p ~/notes/d && printf \"%b\\n\" \"git push --delete feat/x * [ ]\" >> ~/notes/d/a.md'"
 check $ALLOW "ssh imac 'echo \"git push origin :* [ ]\" > ~/notes/a.md'"
+# 引用符で書いた機密値のファイル名は、空にしても読み出しとして止める
+check $BLOCK "ssh h 'cat \".env\"'"
+check $BLOCK "ssh h 'cat \"~/.ssh/id_rsa\"'"
+check $BLOCK "ssh h 'head -n 1 .env'"
+check $BLOCK "echo a; cat \".env\""
 # 中身が文章だけと確かめられないものは、今までどおり判定する
 check $BLOCK "ssh imac 'git push --delete origin main'"
 check $BLOCK "ssh imac 'printf x; git push origin main'"
