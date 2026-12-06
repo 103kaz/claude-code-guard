@@ -726,9 +726,9 @@ elif grep -Eq "${P}launchctl[[:space:]]+(bootstrap|load|enable)([[:space:]]|$)" 
   add_ask "launchctl registration / crontab / defaults write: leaves machine settings behind. Confirm the user has OKed this in chat before approving"
 fi
 # Operations that cannot be undone, or that publish or delete outside the repository, are asked. Printed text is emptied (cmd_inert)
-# Every rule reads one segment at a time (cut at && || ; & | ( ) { } and backticks), so a word right before a separator ends
+# Every rule reads one segment at a time (cut at && || ; & | ( ) and backticks), so a word right before a separator ends
 # (npm publish;) and a dry-run or a safe device in another segment cannot excuse a real run in this one
-irrev_segs="$(perl -pe 's/&&|\|\||[;&|(){}`]/\n/g' <<<"$cmd_inert")"
+irrev_segs="$(perl -pe 's/&&|\|\||[;&|()`]/\n/g' <<<"$cmd_inert")"
 while IFS= read -r seg; do
   [ -n "$seg" ] || continue
   if grep -Eq "${GIT}(reflog[[:space:]]+(expire|delete)|filter-branch|filter-repo|prune|gc[^|;&]*--prune[= ](now|all)|update-ref[^|;&]*[[:space:]](-d|--delete))([[:space:]\"']|$)" <<<"$seg"; then
@@ -751,7 +751,9 @@ while IFS= read -r seg; do
     dd_bad="$(grep -oE "of=[\"']?/dev/[^[:space:]\"']*" <<<"$seg" | grep -Ev "^of=[\"']?/dev/(null|zero|stdout|stderr|tty)$" | head -n 1)"
   fi
   # A path that is the root: /, //, /., /./, /.., /*
-  ROOT_PATH="[\"']?/+(\\.{0,2}/+)*\\.{0,2}\\*?[\"']?"
+  # dir/.. (/usr/..) is the root too, and so is a brace list that has / in it ({/,/tmp/x})
+  ROOT_ONE="(\\.{0,2}|[^/[:space:]\"'.{},][^/[:space:]\"'{},]*/+\\.\\.)"
+  ROOT_PATH="([\"']?/+(${ROOT_ONE}/+)*${ROOT_ONE}\\*?[\"']?|[\"']?\\{([^}[:space:]]*,)?/+(,[^}[:space:]]*)?\\}[\"']?)"
   if [ -n "$dd_bad" ] \
      || grep -Eq "${P}(mkfs(\.[a-z0-9]+)?|wipefs)([[:space:]]|$)" <<<"$seg" \
      || grep -Eq "${P}(chmod|chown|chgrp)[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*R[A-Za-z]*|--recursive)([^|;&]*)[[:space:]]${ROOT_PATH}([[:space:]]|$)" <<<"$seg" \

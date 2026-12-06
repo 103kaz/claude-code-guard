@@ -6,6 +6,7 @@
 #   - it starts (after VAR=x words) with wrangler, terraform, gcloud, gh, or git push
 #   - it has a --help, -h or -help word (and for wrangler and git push, a --dry-run word) whose previous word is not an option
 #     (in "gh secret set X --body -h" the -h is a value). gh segments with secret, variable or api are never dropped
+#   - it has no bare -- word (the words after it belong to another command)
 #   - it has no quote, backslash, #, $(, backtick, <( or >(  (nothing can hide another command inside it)
 # Every other segment, and the separators, are printed as they were. A segment that runs something else is kept.
 # Input: the command on stdin. Output: the command with those segments emptied.
@@ -32,6 +33,7 @@ my @parts = split /(&&|\|\||[;&|\n])/, $c, -1;
 for (my $i = 0; $i < @parts; $i += 2) {
   my $s = $parts[$i];
   next if $s =~ /["'\\`<>#]|\$\(/;     # a quote, backslash, backtick, redirect, comment or substitution can hide another command or a file write
+  next if $s =~ /(?:^|\s)--(?:\s|$)/;          # after a bare --, the words belong to another command (gh codespace ssh -- rm -rf / -h)
   next if $s =~ /(?:^|\s)--(?:no-|dry-run=)/;  # --no-dry-run, --dry-run=false: a later flag can turn the dry run off
   my $drop = 0;
   if    ($s =~ /\A\s*${var}wrangler\s/)      { $drop = (flag($s, $help) || flag($s, $dry)) }

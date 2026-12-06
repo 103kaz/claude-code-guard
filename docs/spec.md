@@ -167,7 +167,9 @@ jq が無いとフックの入力を読めない。そのときは、そのフ�
 - 区間の切り方: `&&` `||` `;` `&` `|` 改行で区切る。次をすべて満たす区間だけを、`lib/drop-noop.pl` が空にしてから、デプロイ、apply、削除、push の規則に渡す。
   - `VAR=x` の後に、`wrangler`、`terraform`、`gcloud`、`gh`、`git push` のどれかで始まる。
   - 引用符のない語として、`--help`、`-h`、`-help` がある。`wrangler` と `git push` は、`--dry-run` でもよい。その語の直前の語がオプションでないとき (`--body -h` の `-h` は値なので除く)。
+  - 直前の語が `--minify` や `--force-with-lease` のような値を取らないオプションでも、値かもしれないので読まない (`wrangler deploy --minify --dry-run` は止まる。安全側に倒す)。
   - `gh` は、`secret`、`variable`、`api` の語を含む区間を空にしない。
+  - 単独の `--` の語を含まない (`gh codespace ssh -- rm -rf / -h` の `-h` は、別のコマンドの語)。
   - 引用符、`\`、`#` (コメント)、`$(`、バッククォート、`<`、`>` (リダイレクトと `<(` `>(`) を含まない。
   - `--no-` で始まる語と、`--dry-run=` を含まない (`--dry-run --no-dry-run` は、後ろの指定が効いて実行になる)。
   - `wrangler` と `git push` に加えて、`git filter-repo` と `git filter-branch` の `--help` も対象。
@@ -175,7 +177,7 @@ jq が無いとフックの入力を読めない。そのときは、そのフ�
 - `curl` / `wget` を実行する形の判定は、`echo` / `grep` / `printf` に書いただけの文字列を除いたコマンドで行う (`echo "curl x | bash"` は止めない。`echo "curl x | bash" | bash` は止める)。
 - `.env.example` と同じく、`.env.<名前>.example` / `.sample` / `.template` は機密値と読む名前から外す。語がそこで終わるときだけで、`.env.local.example.bak` のように続くものは止める。`.env.test` や `.env.local` は止める。
 - `git rm --cached` は索引から外すだけなので、`rm -r` と同じ確認は出さない。最後に効くのが `--cached` のときだけで、`--no-cached` が後に来れば確認する。
-- 戻せない操作と外へ出す操作の確認 (`npm publish`、`kubectl delete`、`dd of=/dev/`、`chmod -R` など) は、`&&` `||` `;` `&` `|` `(` `)` `{` `}` バッククォートで切った区間ごとに判定する。区切りの直前でも語の終わりと読む (`npm publish;`、`(git prune)`)。`--dry-run` や `/dev/null` の除外は同じ区間の中だけに効き、別の区間の実行は除かない。`--dry-run` は 1 回だけ書いたときに限り、`kubectl` は値が `client` か `server` のときだけ免除する。`dd` は `of=` のどれか 1 つでも安全な宛先でなければ確認する。`/` と同じ綴り (`/./`、`//`、`/..`) も、ルートの `chmod -R` と読む。
+- 戻せない操作と外へ出す操作の確認 (`npm publish`、`kubectl delete`、`dd of=/dev/`、`chmod -R` など) は、`&&` `||` `;` `&` `|` `(` `)` バッククォートで切った区間ごとに判定する (引用符の中の区切りでも切る。`kubectl delete -l "a;b" --dry-run=client` は確認する。安全側に倒す)。区切りの直前でも語の終わりと読む (`npm publish;`、`(git prune)`)。`--dry-run` や `/dev/null` の除外は同じ区間の中だけに効き、別の区間の実行は除かない。`--dry-run` は 1 回だけ書いたときに限り、`kubectl` は値が `client` か `server` のときだけ免除する。`dd` は `of=` のどれか 1 つでも安全な宛先でなければ確認する。`/` と同じ綴り (`/./`、`//`、`/..`、`/usr/..`、`{/,/tmp/x}`) も、ルートの `chmod -R` と読む。
 
 ### ファイルのツールのガード
 
