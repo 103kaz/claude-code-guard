@@ -483,6 +483,19 @@ check 0 "$reviewed" 'git push'
 check 0 "$reviewed" 'git push -u origin feat'
 check 0 "$work" "cd \"$reviewed\" && git push origin feat"
 check 2 "$reviewed" 'git commit -am wip && git push -v origin feat'
+# Only words that the shell reads as the hook does. Each case has its own push words, so none is a retry.
+check 2 "$reviewed" "cd \"$plain\"'' && git push -q -u origin feat"
+check 2 "$reviewed" 'cd ~nobody && git push -v -u origin feat'
+check 2 "$reviewed" "cd $work/plai[n] && git push -q -v origin feat"
+check 2 "$reviewed" 'cd "~/plain" && git push --progress -q origin feat'
+check 2 "$reviewed" $'git push "x\ny" HEAD:other'
+check 2 "$reviewed" "cd \"$reviewed\"; git push --progress -v origin feat"
+check 2 "$reviewed" 'git push>&1origin other'
+check 2 "$reviewed" $'git push -u -v orig\\\nfeat'
+check 2 "$reviewed" 'git push "--follow-tags"'
+check 0 "$work" "cd '$reviewed' && git push -u origin HEAD"
+check 0 "$work" "cd $reviewed &&"$'\n'"git push -q origin HEAD 2>&1"
+check 0 "$reviewed" $'git push -v origin HEAD\ngit push --progress origin HEAD;'
 # A cd in the background leaves the shell where it was, so the push is not from the recorded repository.
 check 2 "$work" "cd \"$reviewed\" & git push origin feat"
 check 0 "$work" "cd \"$reviewed\" && git push origin feat 2>&1"
