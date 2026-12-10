@@ -83,7 +83,7 @@ bash <plugin dir>/scripts/trust-verify.sh [project dir]
 ## Review and the push reminder
 
 - `/code-guard:review-loop` reviews the branch diff, fixes what it finds and repeats until a lap finds nothing. Each lap runs the approved `.claude/verify.sh`.
-- A hook on `git push` blocks the first push of each commit. After the review loop has run, the retry goes through. The rules are in the comment at the top of `scripts/pre-push-review.sh`.
+- A hook on `git push` blocks the first push of each commit. After the review loop has run, the retry goes through. A commit at which Claude already called the review loop is not blocked (a slash command typed by the user does not count). This applies only to a line made of `cd` and plain pushes of the checked-out branch; a commit added after the loop was called, including the commit of its fixes, is not covered by this. If the hook had already blocked the push before the loop ran, the commits of its fixes still go through once. The HEAD of the session's current directory is recorded, even if the loop was run on another repository. The rules are in the comment at the top of `scripts/pre-push-review.sh`.
 - The option `pre_push_review` (default on) turns the reminder off. The skills are not affected.
 
 ## Moving from code-loops
