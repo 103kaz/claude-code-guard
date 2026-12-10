@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook (Bash): the first `git push` for a given HEAD is blocked with
-# a request to run /code-guard:review-loop. The attempt is recorded together with
+# a request to run /code-guard:review-loop, unless record-review.sh saw the loop called at that HEAD
+# (then every push of it goes through, but not one that also sends another branch's commits). The attempt is recorded together with
 # the length of the session transcript at that moment. A retry of the same push
 # (same HEAD, same push words) goes through once the transcript shows the review
 # loop was run after the block; without a readable transcript the retry goes
@@ -75,10 +76,8 @@ reviewed_since() {
   review_ran "$asked_at" "$transcript"
 }
 
-# record_name <text>: a short name for a record file.
-record_name() {
-  printf '%s' "$1" | { shasum || sha1sum || cksum; } 2>/dev/null | cut -d' ' -f1
-}
+# shellcheck source=lib/review-record.sh
+. "${0%/*}/lib/review-record.sh" || exit 0
 [ -n "$cwd" ] || cwd=$PWD
 
 # Most Bash calls have no push in them: leave before any work.
@@ -228,7 +227,7 @@ judge() {
     return 0
   fi
 
-  state_dir=${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/data/code-guard}/pre-push
+  state_dir=$(pre_push_state_dir)
   # A new commit on a named branch asks again although HEAD did not move.
   key=$(record_name "$top $head $words${others:+ $others}")
   [ -n "$key" ] || return 0
@@ -236,6 +235,11 @@ judge() {
   # The last block of this push on this branch (same repository, branch and push words), with the
   # blocked HEAD in front of the record. The branch is in the key because a bare `git push` names none.
   last=$state_dir/last-$(record_name "$top $(git -C "$dir" symbolic-ref -q HEAD) $words")
+  # The review loop was called at this commit: nothing to ask. Not for another branch's commits.
+  if [ -z "$others" ] && [ -e "$(reviewed_marker "$top" "$head")" ]; then
+    rm -f "$last"
+    return 0
+  fi
   if [ -e "$marker" ]; then
     if reviewed_since "$(cat "$marker" 2>/dev/null)"; then
       # The review after the block is spent on this push: the next commit asks again.

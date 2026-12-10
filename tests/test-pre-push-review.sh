@@ -434,4 +434,47 @@ check 2 "$matching" "git push origin '#hash'"
 check 2 "$matching" 'git push origin "#hash:other"'
 check 0 "$matching" "git push origin main # '#hash'"
 check 0 "$matching" 'git push origin main -o "#hash"'
+# A review loop called before the first push records the HEAD: that commit goes through at once.
+record=$(dirname "$hook")/record-review.sh
+# review <cwd> <skill>: what the PostToolUse hook gets after a Skill call.
+review() {
+  local input
+  input=$(jq -n --arg cwd "$1" --arg s "$2" '{cwd:$cwd,tool_name:"Skill",tool_input:{skill:$s}}')
+  if [ "${NOJQ:-}" = 1 ]; then
+    printf '%s' "$input" | PATH="$work/nojq-bin" bash "$record"
+  else
+    printf '%s' "$input" | bash "$record"
+  fi
+}
+new_head rv1
+review "$repo" code-guard:review-loop
+check 0 "$repo" 'git push origin x'
+check 0 "$repo" 'git push origin y'
+new_head rv2
+check 2 "$repo" 'git push origin x'
+new_head rv3
+review "$repo" review-loop
+check 0 "$work" "git -C \"$repo\" push"
+# Another skill records nothing, nor does a call outside a repository.
+new_head rv4
+review "$repo" code-review
+review "$work" code-guard:review-loop
+check 2 "$repo" 'git push origin x'
+new_head rv5
+NOJQ=1 review "$repo" code-guard:review-loop
+NOJQ=1 check 0 "$repo" 'git push origin x'
+# The record is for one repository and one HEAD, and does not cover another branch's commits.
+reviewed=$work/reviewed
+git init -q -b main "$reviewed"
+rcommit() { git -C "$reviewed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
+rcommit a
+git -C "$reviewed" switch -q -c other
+rcommit b
+git -C "$reviewed" switch -q -c feat main
+rcommit c
+review "$reviewed" code-guard:review-loop
+check 2 "$reviewed" 'git push origin feat other'
+check 0 "$reviewed" 'git push origin feat'
+git -C "$reviewed" switch -q other
+check 2 "$reviewed" 'git push origin other'
 exit $fail

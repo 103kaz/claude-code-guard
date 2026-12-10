@@ -1,6 +1,6 @@
 {
   "name": "code-guard",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Harness for Claude Code: hooks that stop dangerous operations (push to protected branches, secret reads, destructive commands), a verify loop, a review loop and a docs check.",
   "author": {
     "name": "103kaz"
@@ -72,7 +72,7 @@
     "pre_push_review": {
       "type": "boolean",
       "title": "Ask for the review before a push",
-      "description": "Block the first git push of each commit until /code-guard:review-loop has run (the commits of its fixes then go through once). Turn it off when another rule already asks for the review before a push",
+      "description": "Block the first git push of each commit until /code-guard:review-loop has run (the commits of its fixes then go through once). A commit at which the loop was already called is not blocked. Turn it off when another rule already asks for the review before a push",
       "default": true
     }
   }
