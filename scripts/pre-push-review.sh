@@ -76,7 +76,7 @@ reviewed_since() {
   review_ran "$asked_at" "$transcript"
 }
 
-# shellcheck source=lib/review-record.sh
+# shellcheck source=lib/review-record.sh disable=SC1091 # followed only with -x; CI checks the file itself
 . "${0%/*}/lib/review-record.sh" || exit 0
 [ -n "$cwd" ] || cwd=$PWD
 
@@ -222,6 +222,7 @@ plain_line() {
   case $command_line in *'$'* | *'`'*) return 1 ;; esac
   s=$(printf '%s' "$command_line" | sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g; s/[0-9]?>&[0-9]//g")
   case $s in *[\"\'\|\<\>\(\)\{\}*?#\\]*) return 1 ;; esac
+  # shellcheck disable=SC2020 # both characters become a newline
   printf '%s\n' "$s" | tr ';&' '\n\n' | while read -r part; do
     [ -z "$part" ] || printf '%s' "$part" | grep -Eq '^(cd [^ -][^ ]*|git( -C [^ ]+)* push( [^ ]+)*)$' || exit 1
   done

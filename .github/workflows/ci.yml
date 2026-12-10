@@ -49,4 +49,4 @@ jobs:
         run: bash tests/test-pre-push-review.sh
       - name: shellcheck (pre-push review hook)
         if: runner.os == 'Linux'
-        run: shellcheck scripts/pre-push-review.sh scripts/check-legacy.sh
+        run: shellcheck scripts/pre-push-review.sh scripts/record-review.sh scripts/lib/review-record.sh scripts/check-legacy.sh

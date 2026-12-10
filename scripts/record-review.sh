@@ -20,7 +20,7 @@ else
 fi
 case $skill in review-loop | code-guard:review-loop) ;; *) exit 0 ;; esac
 
-# shellcheck source=lib/review-record.sh
+# shellcheck source=lib/review-record.sh disable=SC1091 # followed only with -x; CI checks the file itself
 . "${0%/*}/lib/review-record.sh" || exit 0
 [ -n "$cwd" ] || cwd=$PWD
 top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
