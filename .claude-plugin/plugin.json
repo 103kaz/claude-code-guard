@@ -72,7 +72,7 @@
     "pre_push_review": {
       "type": "boolean",
       "title": "Ask for the review before a push",
-      "description": "Block the first git push of each commit until /code-guard:review-loop has run (the commits of its fixes then go through once). A commit at which the loop was already called is not blocked. Turn it off when another rule already asks for the review before a push",
+      "description": "Block the first git push of each commit until /code-guard:review-loop has run (the commits of its fixes then go through once). A commit at which the loop was already called is not blocked when the command is only cd and plain pushes of the checked-out branch. Turn it off when another rule already asks for the review before a push",
       "default": true
     }
   }

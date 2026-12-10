@@ -219,11 +219,12 @@ other_commits() {
 # change what is sent, and the record of a review at the present HEAD says nothing about it.
 plain_line() {
   local s part
-  case $command_line in *'$'* | *'`'*) return 1 ;; esac
-  s=$(printf '%s' "$command_line" | sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g; s/[0-9]?>&[0-9]//g")
-  case $s in *[\"\'\|\<\>\(\)\{\}*?#\\]*) return 1 ;; esac
-  # shellcheck disable=SC2020 # both characters become a newline
-  printf '%s\n' "$s" | tr ';&' '\n\n' | while read -r part; do
+  # With a backslash the quotes cannot be paired below as the shell pairs them.
+  case $command_line in *'$'* | *'`'* | *\\*) return 1 ;; esac
+  s=$(printf '%s' "$command_line" | sed -E "s/\"[^\"]*\"|'[^']*'/Q/g; s/[0-9]?>&[0-9]//g; s/&&/;/g")
+  # A & that is left runs a part in the background: a cd before it does not move the shell.
+  case $s in *[\"\'\|\<\>\(\)\{\}*?#\&]*) return 1 ;; esac
+  printf '%s\n' "$s" | tr ';' '\n' | while read -r part; do
     [ -z "$part" ] || printf '%s' "$part" | grep -Eq '^(cd [^ -][^ ]*|git( -C [^ ]+)* push( [^ ]+)*)$' || exit 1
   done
 }

@@ -483,6 +483,12 @@ check 0 "$reviewed" 'git push'
 check 0 "$reviewed" 'git push -u origin feat'
 check 0 "$work" "cd \"$reviewed\" && git push origin feat"
 check 2 "$reviewed" 'git commit -am wip && git push -v origin feat'
+# A cd in the background leaves the shell where it was, so the push is not from the recorded repository.
+check 2 "$work" "cd \"$reviewed\" & git push origin feat"
+check 0 "$work" "cd \"$reviewed\" && git push origin feat 2>&1"
+check 2 "$reviewed" 'git push "x\"" HEAD; git switch other; git push "y\"" HEAD'
+# A double quote inside single quotes must not hide what follows it from the check.
+check 2 "$reviewed" "git push 'o\"' HEAD; git switch other; git push 'o\"' HEAD"
 check 2 "$reviewed" 'git merge other; git push origin feat --progress'
 check 2 "$reviewed" 'git switch other; git push'
 # shellcheck disable=SC2016 # the variable is for the hook to see, not for this shell
