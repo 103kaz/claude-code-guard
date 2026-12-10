@@ -487,7 +487,8 @@ check 2 "$reviewed" 'git commit -am wip && git push -v origin feat'
 check 2 "$reviewed" "cd \"$plain\"'' && git push -q -u origin feat"
 check 2 "$reviewed" 'cd ~nobody && git push -v -u origin feat'
 check 2 "$reviewed" "cd $work/plai[n] && git push -q -v origin feat"
-check 2 "$reviewed" 'cd "~/plain"; git push --progress -q origin feat'
+check 2 "$reviewed" 'cd "~/plain" && git push --progress -q origin feat'
+check 2 "$reviewed" $'git push "x\ny" HEAD:other'
 check 2 "$reviewed" "cd \"$reviewed\"; git push --progress -v origin feat"
 check 2 "$reviewed" 'git push>&1origin other'
 check 2 "$reviewed" $'git push -u -v orig\\\nfeat'

@@ -226,7 +226,9 @@ plain_line() {
   # shellcheck disable=SC2016 # looked for as text
   case $raw_line in *'$'* | *'`'* | *\\*) return 1 ;; esac
   local blank=$' \t' space=$' \t\n' path='[A-Za-z0-9_./+@:][A-Za-z0-9_./+@:=-]*'
-  local home='~(/[A-Za-z0-9_./+@:=-]*)?' quoted="\"[^\"~-][^\"]*\"|'[^'~-][^']*'"
+  # A quoted word is on one line: the segments below are read line by line.
+  local nl=$'\n'
+  local home='~(/[A-Za-z0-9_./+@:=-]*)?' quoted="\"[^\"~$nl-][^\"$nl]*\"|'[^'~$nl-][^'$nl]*'"
   local dir="($path|$home|$quoted)" word="([A-Za-z0-9_./+@:-][A-Za-z0-9_./+@:=-]*|$quoted)"
   local sp="[$blank]+" end="[$blank]*" ws="[$space]*"
   local cd="cd$sp$dir$end&&$ws" push="git($sp-C$sp$dir)*${sp}push($sp$word)*(${sp}[0-9]>&[0-9])?"
