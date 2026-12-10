@@ -221,7 +221,7 @@ plain_line() {
   local s part
   # With a backslash the quotes cannot be paired below as the shell pairs them.
   case $command_line in *'$'* | *'`'* | *\\*) return 1 ;; esac
-  s=$(printf '%s' "$command_line" | sed -E "s/\"[^\"]*\"|'[^']*'/Q/g; s/[0-9]?>&[0-9]//g; s/&&/;/g")
+  s=$(printf '%s' "$command_line" | sed -E "s/\"[^\"]*\"|'[^']*'/Q/g; s/[0-9]?>&[0-9]/ /g; s/&&/;/g")
   # A & that is left runs a part in the background: a cd before it does not move the shell.
   case $s in *[\"\'\|\<\>\(\)\{\}*?#\&]*) return 1 ;; esac
   printf '%s\n' "$s" | tr ';' '\n' | while read -r part; do
