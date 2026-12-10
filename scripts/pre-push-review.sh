@@ -83,6 +83,9 @@ reviewed_since() {
 # Most Bash calls have no push in them: leave before any work.
 case $command_line in *push*) ;; *) exit 0 ;; esac
 
+# The line as given, for plain_line.
+raw_line=$command_line
+
 # A backslash-newline continuation is one line.
 command_line=${command_line//$'\\\n'/ }
 
@@ -214,19 +217,21 @@ other_commits() {
   done | sort -u
 }
 
-# plain_line: whether the whole command line is only `cd <dir>` and plain `git [-C <dir>] push ...` commands.
+# plain_line: whether the whole command line is only `cd <word> &&` and plain `git [-C <word>] push ...` commands.
 # The hook runs before the line, so anything else on it (commit, merge, switch, a variable, a pipe, -c) may
 # change what is sent, and the record of a review at the present HEAD says nothing about it.
+# It is an allow-list on the line as it was given: every word has to be one that the shell reads as the hook
+# does. A cd is followed by &&, so a cd that fails sends nothing.
 plain_line() {
-  local s part
-  # With a backslash the quotes cannot be paired below as the shell pairs them.
-  case $command_line in *'$'* | *'`'* | *\\*) return 1 ;; esac
-  s=$(printf '%s' "$command_line" | sed -E "s/\"[^\"]*\"|'[^']*'/Q/g; s/[0-9]?>&[0-9]/ /g; s/&&/;/g")
-  # A & that is left runs a part in the background: a cd before it does not move the shell.
-  case $s in *[\"\'\|\<\>\(\)\{\}*?#\&]*) return 1 ;; esac
-  printf '%s\n' "$s" | tr ';' '\n' | while read -r part; do
-    [ -z "$part" ] || printf '%s' "$part" | grep -Eq '^(cd [^ -][^ ]*|git( -C [^ ]+)* push( [^ ]+)*)$' || exit 1
-  done
+  # shellcheck disable=SC2016 # looked for as text
+  case $raw_line in *'$'* | *'`'* | *\\*) return 1 ;; esac
+  local blank=$' \t' space=$' \t\n' path='[A-Za-z0-9_./+@:][A-Za-z0-9_./+@:=-]*'
+  local home='~(/[A-Za-z0-9_./+@:=-]*)?' quoted="\"[^\"~-][^\"]*\"|'[^'~-][^']*'"
+  local dir="($path|$home|$quoted)" word="([A-Za-z0-9_./+@:-][A-Za-z0-9_./+@:=-]*|$quoted)"
+  local sp="[$blank]+" end="[$blank]*" ws="[$space]*"
+  local cd="cd$sp$dir$end&&$ws" push="git($sp-C$sp$dir)*${sp}push($sp$word)*(${sp}[0-9]>&[0-9])?"
+  local line="^$ws($cd)*$push($end(&&|;|"$'\n'")$ws($cd)*$push)*$end;?$ws\$"
+  [[ $raw_line =~ $line ]]
 }
 
 # plain_push <directory> <masked push words>: whether the push sends the checked-out branch and nothing else.
