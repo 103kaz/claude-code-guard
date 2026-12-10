@@ -27,7 +27,7 @@ claude-code-guard/
 │   ├── guard-file.sh       # PreToolUse(Read|Edit|Write|MultiEdit|NotebookEdit|Grep)
 │   ├── guard-mcp.sh        # PreToolUse(mcp__.*)
 │   ├── guard-chain.sh      # PreToolUse(Bash): sandbox の除外コマンドに連結したコマンドを止める
-│   ├── pre-push-review.sh  # PreToolUse(Bash): 各コミットの最初の push を止め、review-loop が走ったあとの再試行を通す。review-loop を呼んだ時の HEAD は止めない (pre_push_review)。記録は ${CLAUDE_PLUGIN_DATA}/pre-push
+│   ├── pre-push-review.sh  # PreToolUse(Bash): 各コミットの最初の push を止め、review-loop が走ったあとの再試行を通す。review-loop を呼んだ時の HEAD は、`cd` と今のブランチの単純な push だけのコマンドなら止めない (pre_push_review)。記録は ${CLAUDE_PLUGIN_DATA}/pre-push
 │   ├── record-review.sh    # PostToolUse(Skill): review-loop を呼んだ時の HEAD を記録する
 │   ├── guard-pr-title.sh   # PreToolUse(Bash): gh pr のタイトルが必須のプレフィックスで始まらないとき止める (pr_title_prefixes)
 │   ├── fmt-terraform.sh    # PostToolUse(Edit|Write): .tf を整形

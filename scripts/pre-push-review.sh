@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook (Bash): the first `git push` for a given HEAD is blocked with
 # a request to run /code-guard:review-loop, unless record-review.sh saw the loop called at that HEAD
-# (then every push of it goes through, but not one that also sends another branch's commits). The attempt is recorded together with
+# (then it goes through only on a line made of cd and plain pushes of the checked-out branch). The attempt is recorded together with
 # the length of the session transcript at that moment. A retry of the same push
 # (same HEAD, same push words) goes through once the transcript shows the review
 # loop was run after the block; without a readable transcript the retry goes
@@ -214,9 +214,46 @@ other_commits() {
   done | sort -u
 }
 
+# plain_line: whether the whole command line is only `cd <dir>` and plain `git [-C <dir>] push ...` commands.
+# The hook runs before the line, so anything else on it (commit, merge, switch, a variable, a pipe, -c) may
+# change what is sent, and the record of a review at the present HEAD says nothing about it.
+plain_line() {
+  local s part
+  case $command_line in *'$'* | *'`'*) return 1 ;; esac
+  s=$(printf '%s' "$command_line" | sed -E "s/\"[^\"]*\"/Q/g; s/'[^']*'/Q/g; s/[0-9]?>&[0-9]//g")
+  case $s in *[\"\'\|\<\>\(\)\{\}*?#\\]*) return 1 ;; esac
+  printf '%s\n' "$s" | tr ';&' '\n\n' | while read -r part; do
+    [ -z "$part" ] || printf '%s' "$part" | grep -Eq '^(cd [^ -][^ ]*|git( -C [^ ]+)* push( [^ ]+)*)$' || exit 1
+  done
+}
+
+# plain_push <directory> <masked push words>: whether the push sends the checked-out branch and nothing else.
+plain_push() {
+  local dir=$1 word positional=0 second=''
+  # shellcheck disable=SC2086 # the words are split on purpose
+  for word in ${2#* push}; do
+    case $word in
+      -u | --set-upstream | -q | --quiet | -v | --verbose | --progress | --no-progress) ;;
+      -f | --force | --force-with-lease | --force-with-lease=*) ;;
+      -*) return 1 ;;
+      [0-9]'>' | '>') ;; # what is left of 2>&1 after the line was split at &
+      *) positional=$((positional + 1)); [ "$positional" != 2 ] || second=$word ;;
+    esac
+  done
+  case $positional in
+    2) [ "$second" = HEAD ] || [ "$second" = "$(git -C "$dir" symbolic-ref -q --short HEAD)" ] ;;
+    0 | 1)
+      # Without a refspec the config picks the branches.
+      [ "$(git -C "$dir" config --get push.default)" != matching ] &&
+        [ -z "$(git -C "$dir" config --get-regexp '^remote\..*\.(push|mirror)$')" ]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # judge <directory> <push words> <other commits>: block once per (repository, HEAD, push words, other commits).
 judge() {
-  local dir=$1 words=$2 others=$3 head top state_dir key marker
+  local dir=$1 words=$2 others=$3 plain=$4 head top state_dir key marker
   git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
   head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
   top=$(git -C "$dir" rev-parse --show-toplevel)
@@ -235,8 +272,8 @@ judge() {
   # The last block of this push on this branch (same repository, branch and push words), with the
   # blocked HEAD in front of the record. The branch is in the key because a bare `git push` names none.
   last=$state_dir/last-$(record_name "$top $(git -C "$dir" symbolic-ref -q HEAD) $words")
-  # The review loop was called at this commit: nothing to ask. Not for another branch's commits.
-  if [ -z "$others" ] && [ -e "$(reviewed_marker "$top" "$head")" ]; then
+  # The review loop was called at this commit: nothing to ask. Only for a plain push of this branch.
+  if [ -z "$others" ] && [ -e "$(reviewed_marker "$top" "$head")" ] && plain_line && plain_push "$dir" "$plain"; then
     rm -f "$last"
     return 0
   fi
@@ -384,7 +421,7 @@ EOF
   # shellcheck disable=SC2086,SC2116
   others=$(other_commits "$dir" "$segment" | tr '\n' ' ')
   # shellcheck disable=SC2086,SC2116
-  if ! judge "$dir" "$(echo $segment)" "$others"; then
+  if ! judge "$dir" "$(echo $segment)" "$others" "$(echo $masked)"; then
     blocked=1
     [ -z "$others" ] || names_others=1
   fi

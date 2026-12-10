@@ -448,8 +448,8 @@ review() {
 }
 new_head rv1
 review "$repo" code-guard:review-loop
-check 0 "$repo" 'git push origin x'
-check 0 "$repo" 'git push origin y'
+check 0 "$repo" 'git push origin HEAD'
+check 0 "$repo" 'git push -u origin HEAD 2>&1'
 new_head rv2
 check 2 "$repo" 'git push origin x'
 new_head rv3
@@ -459,10 +459,10 @@ check 0 "$work" "git -C \"$repo\" push"
 new_head rv4
 review "$repo" code-review
 review "$work" code-guard:review-loop
-check 2 "$repo" 'git push origin x'
+check 2 "$repo" 'git push origin HEAD'
 new_head rv5
 NOJQ=1 review "$repo" code-guard:review-loop
-NOJQ=1 check 0 "$repo" 'git push origin x'
+NOJQ=1 check 0 "$repo" 'git push origin HEAD'
 # The record is for one repository and one HEAD, and does not cover another branch's commits.
 reviewed=$work/reviewed
 git init -q -b main "$reviewed"
@@ -477,4 +477,32 @@ check 2 "$reviewed" 'git push origin feat other'
 check 0 "$reviewed" 'git push origin feat'
 git -C "$reviewed" switch -q other
 check 2 "$reviewed" 'git push origin other'
+# The record lets only a plain push through: nothing on the line may move HEAD or name other commits first.
+git -C "$reviewed" switch -q feat
+check 0 "$reviewed" 'git push'
+check 0 "$reviewed" 'git push -u origin feat'
+check 0 "$work" "cd \"$reviewed\" && git push origin feat"
+check 2 "$reviewed" 'git commit -am wip && git push -v origin feat'
+check 2 "$reviewed" 'git merge other; git push origin feat --progress'
+check 2 "$reviewed" 'git switch other; git push'
+# shellcheck disable=SC2016 # the variable is for the hook to see, not for this shell
+check 2 "$reviewed" 'git push origin $b'
+check 2 "$reviewed" 'git push --al origin'
+check 2 "$reviewed" 'git push origin "other"'
+check 2 "$reviewed" 'git -c push.default=matching push'
+git -C "$reviewed" config push.default matching
+check 2 "$reviewed" 'git push origin'
+git -C "$reviewed" config --unset push.default
+git -C "$reviewed" config remote.origin.push refs/heads/other
+check 2 "$reviewed" 'git push --quiet origin'
+git -C "$reviewed" config --unset remote.origin.push
+# A record that lets a blocked push through also ends that block: a later commit asks again.
+printf '%s\n' '{"type":"user"}' '{"type":"assistant"}' >"$transcript"
+rcommit d
+TRANSCRIPT=$transcript check 2 "$reviewed" 'git push origin feat'
+printf '%s\n' '{"type":"tool_use","name":"Skill","input":{"skill":"code-guard:review-loop"}}' >>"$transcript"
+review "$reviewed" code-guard:review-loop
+TRANSCRIPT=$transcript check 0 "$reviewed" 'git push origin feat'
+rcommit e
+TRANSCRIPT=$transcript check 2 "$reviewed" 'git push origin feat'
 exit $fail
