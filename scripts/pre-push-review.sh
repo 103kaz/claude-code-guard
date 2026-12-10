@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook (Bash): the first `git push` for a given HEAD is blocked with
-# a request to run /code-guard:review-loop. The attempt is recorded together with
+# a request to run /code-guard:review-loop, unless record-review.sh saw the loop called at that HEAD
+# (then it goes through only on a line made of cd and plain pushes of the checked-out branch). The attempt is recorded together with
 # the length of the session transcript at that moment. A retry of the same push
 # (same HEAD, same push words) goes through once the transcript shows the review
 # loop was run after the block; without a readable transcript the retry goes
@@ -75,14 +76,15 @@ reviewed_since() {
   review_ran "$asked_at" "$transcript"
 }
 
-# record_name <text>: a short name for a record file.
-record_name() {
-  printf '%s' "$1" | { shasum || sha1sum || cksum; } 2>/dev/null | cut -d' ' -f1
-}
+# shellcheck source=lib/review-record.sh disable=SC1091 # followed only with -x; CI checks the file itself
+. "${0%/*}/lib/review-record.sh" || exit 0
 [ -n "$cwd" ] || cwd=$PWD
 
 # Most Bash calls have no push in them: leave before any work.
 case $command_line in *push*) ;; *) exit 0 ;; esac
+
+# The line as given, for plain_line.
+raw_line=$command_line
 
 # A backslash-newline continuation is one line.
 command_line=${command_line//$'\\\n'/ }
@@ -215,9 +217,52 @@ other_commits() {
   done | sort -u
 }
 
+# plain_line: whether the whole command line is only `cd <word> &&` and plain `git [-C <word>] push ...` commands.
+# The hook runs before the line, so anything else on it (commit, merge, switch, a variable, a pipe, -c) may
+# change what is sent, and the record of a review at the present HEAD says nothing about it.
+# It is an allow-list on the line as it was given: every word has to be one that the shell reads as the hook
+# does. A cd is followed by &&, so a cd that fails sends nothing.
+plain_line() {
+  # shellcheck disable=SC2016 # looked for as text
+  case $raw_line in *'$'* | *'`'* | *\\*) return 1 ;; esac
+  local blank=$' \t' space=$' \t\n' path='[A-Za-z0-9_./+@:][A-Za-z0-9_./+@:=-]*'
+  # A quoted word is on one line: the segments below are read line by line.
+  local nl=$'\n'
+  local home='~(/[A-Za-z0-9_./+@:=-]*)?' quoted="\"[^\"~$nl-][^\"$nl]*\"|'[^'~$nl-][^'$nl]*'"
+  local dir="($path|$home|$quoted)" word="([A-Za-z0-9_./+@:-][A-Za-z0-9_./+@:=-]*|$quoted)"
+  local sp="[$blank]+" end="[$blank]*" ws="[$space]*"
+  local cd="cd$sp$dir$end&&$ws" push="git($sp-C$sp$dir)*${sp}push($sp$word)*(${sp}[0-9]>&[0-9])?"
+  local line="^$ws($cd)*$push($end(&&|;|"$'\n'")$ws($cd)*$push)*$end;?$ws\$"
+  [[ $raw_line =~ $line ]]
+}
+
+# plain_push <directory> <masked push words>: whether the push sends the checked-out branch and nothing else.
+plain_push() {
+  local dir=$1 word positional=0 second=''
+  # shellcheck disable=SC2086 # the words are split on purpose
+  for word in ${2#* push}; do
+    case $word in
+      -u | --set-upstream | -q | --quiet | -v | --verbose | --progress | --no-progress) ;;
+      -f | --force | --force-with-lease | --force-with-lease=*) ;;
+      -*) return 1 ;;
+      [0-9]'>' | '>') ;; # what is left of 2>&1 after the line was split at &
+      *) positional=$((positional + 1)); [ "$positional" != 2 ] || second=$word ;;
+    esac
+  done
+  case $positional in
+    2) [ "$second" = HEAD ] || [ "$second" = "$(git -C "$dir" symbolic-ref -q --short HEAD)" ] ;;
+    0 | 1)
+      # Without a refspec the config picks the branches.
+      [ "$(git -C "$dir" config --get push.default)" != matching ] &&
+        [ -z "$(git -C "$dir" config --get-regexp '^remote\..*\.(push|mirror)$')" ]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # judge <directory> <push words> <other commits>: block once per (repository, HEAD, push words, other commits).
 judge() {
-  local dir=$1 words=$2 others=$3 head top state_dir key marker
+  local dir=$1 words=$2 others=$3 plain=$4 head top state_dir key marker
   git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
   head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
   top=$(git -C "$dir" rev-parse --show-toplevel)
@@ -228,7 +273,7 @@ judge() {
     return 0
   fi
 
-  state_dir=${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/plugins/data/code-guard}/pre-push
+  state_dir=$(pre_push_state_dir)
   # A new commit on a named branch asks again although HEAD did not move.
   key=$(record_name "$top $head $words${others:+ $others}")
   [ -n "$key" ] || return 0
@@ -236,6 +281,11 @@ judge() {
   # The last block of this push on this branch (same repository, branch and push words), with the
   # blocked HEAD in front of the record. The branch is in the key because a bare `git push` names none.
   last=$state_dir/last-$(record_name "$top $(git -C "$dir" symbolic-ref -q HEAD) $words")
+  # The review loop was called at this commit: nothing to ask. Only for a plain push of this branch.
+  if [ -z "$others" ] && [ -e "$(reviewed_marker "$top" "$head")" ] && plain_line && plain_push "$dir" "$plain"; then
+    rm -f "$last"
+    return 0
+  fi
   if [ -e "$marker" ]; then
     if reviewed_since "$(cat "$marker" 2>/dev/null)"; then
       # The review after the block is spent on this push: the next commit asks again.
@@ -380,7 +430,7 @@ EOF
   # shellcheck disable=SC2086,SC2116
   others=$(other_commits "$dir" "$segment" | tr '\n' ' ')
   # shellcheck disable=SC2086,SC2116
-  if ! judge "$dir" "$(echo $segment)" "$others"; then
+  if ! judge "$dir" "$(echo $segment)" "$others" "$(echo $masked)"; then
     blocked=1
     [ -z "$others" ] || names_others=1
   fi
