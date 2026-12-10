@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PostToolUse hook (Skill): when the review loop is called, record the HEAD of the repository it runs in,
 # so pre-push-review.sh lets that commit be pushed without asking for the review again.
-# Only the call is seen, not whether the loop was finished. It never blocks and records nothing when it
+# Only the call is seen: not whether the loop was finished, nor which repository it reviews (a loop run
+# from here on another repository records this one's HEAD). It never blocks and records nothing when it
 # cannot tell (not the review loop, no repository, no commit, no way to write).
 
 input=$(cat)

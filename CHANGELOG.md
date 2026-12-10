@@ -2,7 +2,7 @@
 
 ## 0.8.3 (2026-12-10)
 
-- Changed: the pre-push hook no longer blocks a commit at which Claude already called `/code-guard:review-loop` (a new `PostToolUse` hook on `Skill` records the HEAD). Before, the first push was always blocked, so the loop ran twice. A push that also sends another branch's commits, a commit added after the review, and a slash command typed by the user behave as before. Only the call is recorded, not whether the loop finished.
+- Changed: the pre-push hook no longer blocks a commit at which Claude already called `/code-guard:review-loop` (a new `PostToolUse` hook on `Skill` records the HEAD). Before, the first push was always blocked, so the loop ran twice. A push that also sends another branch's commits, a commit added after the review, and a slash command typed by the user behave as before. Only the call is recorded: not whether the loop finished, nor which repository it reviewed. The HEAD of the session's current directory is recorded, so a loop run there on another repository lets that HEAD through.
 
 ## 0.8.2 (2026-12-06)
 
