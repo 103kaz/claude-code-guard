@@ -641,6 +641,13 @@ gh_api_resolve_ok() {
   local re="^[[:space:]]*gh[[:space:]]+api[[:space:]]+graphql[[:space:]]+(-f|--raw-field)[[:space:]]+query='mutation[[:space:]]*\\{([[:space:]]*([a-z][A-Za-z0-9]*:[[:space:]]*)?resolveReviewThread\\(input:[[:space:]]*\\{threadId:[[:space:]]*\"PRRT_[A-Za-z0-9_-]+\"\\}\\)[[:space:]]*\\{[[:space:]]*thread[[:space:]]*\\{[[:space:]]*isResolved[[:space:]]*\\}[[:space:]]*\\})+[[:space:]]*\\}'[[:space:]]*\$"
   [[ "$1" =~ $re ]]
 }
+# gh_api_reply_ok <command>: 0 only for a lone reply to a pull request review thread whose body is one single-quoted
+# -f / --raw-field value (nothing inside single quotes is expanded, and -f never reads a file). The whole command is
+# matched, so a body may span lines but nothing may follow it
+gh_api_reply_ok() {
+  local re="^[[:space:]]*gh[[:space:]]+api[[:space:]]+repos/[A-Za-z0-9][A-Za-z0-9-]*/\\.?[A-Za-z0-9_-][A-Za-z0-9_.-]*/pulls/[0-9]+/comments/[0-9]+/replies[[:space:]]+(-f|--raw-field)[[:space:]]+body='[^']*'[[:space:]]*\$"
+  [[ "$1" =~ $re ]]
+}
 # Mutating gh api calls can bypass ask and block rules, so they are blocked (GET only).
 # Exception: a lone call to a repository-settings path (the repo itself, rulesets, private-vulnerability-reporting, vulnerability-alerts, actions/permissions)
 # is allowed with approval. Methods and fields are narrowed per path (gh_api_settings_ok)
@@ -652,6 +659,8 @@ if grep -Eiq "${P}gh[[:space:]]+api([^|;&]*)[[:space:]](-X|--method)[[:space:]=]
     add_ask "gh api (repository settings change): confirm the user has OKed this repository and setting in chat before approving"
   elif [ "$(wc -l <<<"$cmd_inert" | tr -d ' ')" -le 1 ] && gh_api_resolve_ok "$cmd"; then
     add_ask "gh api graphql resolveReviewThread: confirm the user has OKed resolving these review threads in chat before approving"
+  elif gh_api_reply_ok "$cmd"; then
+    add_ask "gh api review thread reply: posts a comment. Confirm the user has OKed this pull request and text in chat before approving"
   else
     block "mutating gh api requests (POST/PUT/PATCH/DELETE, -f/-F/--input) are not allowed (except a lone call to a repository-settings path)"
   fi
