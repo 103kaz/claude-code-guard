@@ -225,7 +225,7 @@ Glob はファイル名を返すだけなので対象にしない。
 
 | パック | 判定 |
 |---|---|
-| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しと、レビューのスレッドを resolve するだけの `gh api graphql -f query='mutation { … resolveReviewThread(input:{threadId:"PRRT_…"}) … }'` は ask。後者は、1 コマンドで、単一引用符のクエリが `resolveReviewThread` の mutation だけのときに限る。他の mutation の混在、`unresolveReviewThread`、他のオプション、展開、連結は block)。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
+| `github` | block: `gh secret set/delete`、`gh variable delete`、`gh repo delete`、`gh release delete`、`gh pr merge --admin/--auto`、`gh repo edit --visibility` (`gh api` 経由の公開範囲の変更を外しているのと揃える)、`gh api` の変更系 (リポジトリ設定の経路への単独の呼び出しと、レビューのスレッドを resolve するだけの `gh api graphql -f query='mutation { … resolveReviewThread(input:{threadId:"PRRT_…"}) … }'` は ask。後者は、1 コマンドで、単一引用符のクエリが `resolveReviewThread` の mutation だけのときに限る。他の mutation の混在、`unresolveReviewThread`、他のオプション、展開、連結は block)。レビューのスレッドに返信するだけの `gh api repos/<所有者>/<リポジトリ>/pulls/<番号>/comments/<ID>/replies -f body='…'` も ask。単独のコマンドで、本文が単一引用符の 1 つの値 (改行は可) のときに限る (`-F`、二重引用符、他のオプション、連結は block)。返信の本文は投稿されるだけで実行されないので、中核のルールを含め、`guard-bash.sh` のほかの判定では読まない (形の確認は、前処理で書き換える前のコマンドで行う。語の間は空白かタブだけ)。push の前のフックも、この形のコマンドは止めない。判定は `scripts/lib/reply.sh` で共有する。ask: `gh pr merge`、`gh workflow run`、`gh release create`、`gh gist create` |
 | `terraform` | block: `destroy`、`import`、`taint`、`untaint`、`force-unlock`、`state` の変更、plan と apply を 1 コマンドで、apply の `-auto-approve` など。ask: 保存した plan ファイルを指定した `apply`。Edit / Write の後に `terraform fmt` |
 | `gcp` | block: ディスク・インスタンス・プロジェクト・ストレージ・SQL インスタンスの削除、`gsutil rm/rb`、Secret Manager の値とアクセストークンの出力 |
 | `cloudflare` | block: `wrangler` の deploy / delete / rollback / secret の変更 |
@@ -235,6 +235,23 @@ Glob はファイル名を返すだけなので対象にしない。
 ### push の確認
 
 作業ブランチへの `git push` (force 無し) に確認を出すかは、`userConfig` の `confirm_push` で選べる (既定は無効)。守るブランチへの push の block と force push の ask は、この設定によらない。push 先が読めない形 (引数のブレース展開や `$@` / `$*`、`xargs`、`parallel`、`find -exec` から呼ぶ `git push`。コマンド名は大文字小文字を区別しない) も、この設定によらず ask。
+
+### push の前のレビューの促し
+
+PreToolUse(Bash) のフック `pre-push-review.sh` が、各コミットの最初の `git push` を止め、`/code-guard:review-loop` を求める。`pre_push_review` (既定は有効) で切れる。スキルには影響しない。
+
+- 止めた後にレビューのループが走ったら、再試行を通す。
+- そのコミットでレビューのループをすでに呼んでいれば、止めない (利用者がスラッシュコマンドで呼んだ分は数えない)。止めないのは、`cd <移り先> &&` と今のブランチを送る単純な push だけのコマンドで、各語はそのまま書くか、全体を引用符で包んだものに限る。ブランチ名 (refspec) を引用符で包んだ push は止める。
+- レビューを呼んだ後に足したコミット (直しのコミットを含む) には、上の扱いは無い。
+- フックが一度止めた後にレビューのループが走った場合は、止めた HEAD の上に足したコミットを一度だけ通す。条件は次のすべて。足したコミットの中身は調べない。
+  - 新しい HEAD が、止めた HEAD の子孫である。
+  - ブランチと push の語が、止めたときと同じである。
+  - 止めたセッションの記録で、ループが走ったことを確かめられる。
+  - 止めた HEAD を含むリモート追跡 ref が無い。
+  - ほかのブランチのコミットを送らない。
+- 通した後は、HEAD と push の語が同じなら、push に失敗して打ち直しても通る。
+- 記録するのはセッションの作業フォルダの HEAD。そこから別のリポジトリをレビューした場合も、作業フォルダ側のコミットがレビュー済みになる。
+- 細かい規則は `scripts/pre-push-review.sh` の先頭のコメントにある。
 
 ## 検証ループ
 
