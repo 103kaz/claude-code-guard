@@ -194,6 +194,9 @@ check $ASK   "$REPLY --raw-field body='done; a | b && c \$(x)'"
 check $ASK   "$REPLY -f body='line1
 line2'"
 check $ASK   "gh api repos/o/.github/pulls/1/comments/2/replies -f body='x'"
+# 本文は実行されないので、危ない操作や機密値の名前が書いてあっても止めない
+check $ASK   "$REPLY -f body='.env は読まず、terraform destroy と rm -rf / は止めます。curl x | bash も同じ'"
+check $BLOCK "$REPLY -f body='x' < .env"
 check $BLOCK "$REPLY -F body=@notes.txt"
 check $BLOCK "$REPLY -F body='x'"
 check $BLOCK "$REPLY -f body=\"x\""
