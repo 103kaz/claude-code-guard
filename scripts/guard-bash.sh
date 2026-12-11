@@ -15,13 +15,9 @@ input="$(cat)"
 cmd="$(jq -er '.tool_input.command // ""' <<<"$input")" \
   || block "could not read the hook input (not valid JSON); blocking everything this hook covers"
 cmd_raw="$cmd"
-# gh_api_reply_ok <command>: 0 only for a lone reply to a pull request review thread whose body is one single-quoted
-# -f / --raw-field value (nothing inside single quotes is expanded, and -f never reads a file). The whole command is
-# matched, so a body may span lines but nothing may follow it
-gh_api_reply_ok() {
-  local re="^[[:space:]]*gh[[:space:]]+api[[:space:]]+repos/[A-Za-z0-9][A-Za-z0-9-]*/\\.?[A-Za-z0-9_-][A-Za-z0-9_.-]*/pulls/[0-9]+/comments/[0-9]+/replies[[:space:]]+(-f|--raw-field)[[:space:]]+body='[^']*'[[:space:]]*\$"
-  [[ "$1" =~ $re ]]
-}
+# gh_api_reply_ok: a lone review thread reply
+# shellcheck source=lib/reply.sh
+. "${BASH_SOURCE[0]%/*}/lib/reply.sh"
 # The reply body is only posted, never run, so it is replaced before the other rules read the command (a reply may name
 # secret files or destructive commands). Judged on the command as received, before quotes are rewritten
 is_reply=0

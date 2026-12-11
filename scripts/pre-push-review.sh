@@ -83,6 +83,10 @@ reviewed_since() {
 # Most Bash calls have no push in them: leave before any work.
 case $command_line in *push*) ;; *) exit 0 ;; esac
 
+# A lone review thread reply only posts its body: a line of it that names a push is not one.
+# shellcheck source=lib/reply.sh disable=SC1091
+. "${0%/*}/lib/reply.sh" && gh_api_reply_ok "$command_line" && exit 0
+
 # The line as given, for plain_line.
 raw_line=$command_line
 

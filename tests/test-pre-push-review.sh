@@ -78,6 +78,10 @@ check 2 "$repo" 'git push origin --tags; git push origin x'
 new_head l
 check 0 "$repo" 'git commit -m "a; git push origin x"'
 check 0 "$repo" "echo 'x | git push'"
+# A lone review thread reply only posts its body, so a line of it that names a push is not one.
+check 0 "$repo" "gh api repos/o/r/pulls/1/comments/2/replies -f body='done.
+git push is blocked'"
+check 2 "$repo" "gh api repos/o/r/pulls/1/comments/2/replies -f body='x'; git push origin x"
 
 # The same commit pushed in another way asks again; the same way goes through.
 new_head m

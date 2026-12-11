@@ -197,6 +197,10 @@ check $ASK   "gh api repos/o/.github/pulls/1/comments/2/replies -f body='x'"
 # 本文は実行されないので、危ない操作や機密値の名前が書いてあっても止めない
 check $ASK   "$REPLY -f body='.env は読まず、terraform destroy と rm -rf / は止めます。curl x | bash も同じ'"
 check $BLOCK "$REPLY -f body='x' < .env"
+# 返信の前に別の操作を置いた形と、語の間を改行にした形 (シェルは 2 つのコマンドとして走らせる)
+check $BLOCK "gh api -X DELETE repos/o/r; $REPLY -f body='x'"
+check $BLOCK "$REPLY -f
+body='x'"
 check $BLOCK "$REPLY -F body=@notes.txt"
 check $BLOCK "$REPLY -F body='x'"
 check $BLOCK "$REPLY -f body=\"x\""

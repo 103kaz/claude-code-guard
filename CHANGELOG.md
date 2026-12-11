@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Changed: a lone reply to a review thread (`gh api repos/<owner>/<repo>/pulls/<n>/comments/<id>/replies -f body='...'`) asks for confirmation instead of being blocked. The body has to be one single-quoted `-f` / `--raw-field` value. `-F`, double quotes, other options, other paths and chained commands stay blocked. The body of such a reply is not read by the other rules of the Bash guard, so it may name secret files or destructive commands.
+- Changed: a lone reply to a review thread (`gh api repos/<owner>/<repo>/pulls/<n>/comments/<id>/replies -f body='...'`) asks for confirmation instead of being blocked. The body has to be one single-quoted `-f` / `--raw-field` value. `-F`, double quotes, other options, other paths and chained commands stay blocked. The body of such a reply is not read by the other rules of the Bash guard, so it may name secret files or destructive commands. The pre-push hook does not read such a reply as a push either.
 
 ## 0.8.3 (2026-12-10)
 
