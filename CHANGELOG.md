@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changed: a lone reply to a review thread (`gh api repos/<owner>/<repo>/pulls/<n>/comments/<id>/replies -f body='...'`) asks for confirmation instead of being blocked. The body has to be one single-quoted `-f` / `--raw-field` value. `-F`, double quotes, other options, other paths and chained commands stay blocked. The body of such a reply is not read by the other rules of the Bash guard, so it may name secret files or destructive commands. The pre-push hook does not read such a reply as a push either.
+
 ## 0.8.3 (2026-12-10)
 
 - Changed: the pre-push hook no longer blocks a commit at which Claude already called `/code-guard:review-loop` (a new `PostToolUse` hook on `Skill` records the HEAD). Before, the first push was always blocked, so the loop ran twice. Only a line made of `cd <dir> &&` and `git [-C <dir>] push` of the checked-out branch is let through this way, and each word of it has to be a plain one or be quoted as a whole (a quoted push word may not start with `-`, and a push whose refspec is quoted is still blocked). Anything else (a commit or switch on the same line, a variable, a pipe, `-c`, another refspec, `push.default=matching`), a line with a single `&`, `cd <dir>;`, a commit added after the review (including the commit of the loop's own fixes) and a slash command typed by the user behave as before. Only the call is recorded: not whether the loop finished, nor which repository it reviewed. The HEAD of the session's current directory is recorded, so a loop run there on another repository lets that HEAD through.
