@@ -81,7 +81,7 @@ All on by default. Turn one off when its policy does not fit how you work. Secre
 
 ### What the packs do not cover
 
-The packs check only some operations of four tools. They are not a complete list of clouds or CLIs. For example, `aws` and `az` deletes and deploys are not stopped.
+The packs check only some operations of four tools. They are not a complete list of clouds or CLIs. For example, no pack checks `aws` or `az` deletes and deploys.
 
 Add what is missing to the Claude Code permission rules (`~/.claude/settings.json`). For example:
 
@@ -94,7 +94,7 @@ Add what is missing to the Claude Code permission rules (`~/.claude/settings.jso
 }
 ```
 
-These rules do not match a command with an option in between, such as `aws --profile prod s3 rm ...`. Add a rule like `Bash(aws * s3 rm *)` for that form.
+These rules do not match a command with an option in between, such as `aws --profile prod s3 rm ...`. Add a rule like `Bash(aws * s3 rm *)` for that form. Permission rules match the command text, so a command written another way may not match.
 
 ## Verify loop
 

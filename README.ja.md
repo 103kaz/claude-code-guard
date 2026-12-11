@@ -81,7 +81,7 @@ claude plugin install code-guard@claude-code-guard
 
 ### パックが対象にしていないもの
 
-パックは 4 つのツールの一部の操作だけを見ます。クラウドや CLI を網羅していません。たとえば `aws` と `az` の削除やデプロイは止めません。
+パックは 4 つのツールの一部の操作だけを見ます。クラウドや CLI を網羅していません。たとえば `aws` と `az` の削除やデプロイを判定するパックはありません。
 
 足りない分は、Claude Code の権限設定 (`~/.claude/settings.json`) に足します。次は例です。
 
@@ -94,7 +94,7 @@ claude plugin install code-guard@claude-code-guard
 }
 ```
 
-`aws --profile prod s3 rm ...` のようにオプションが間に入る形は、上の規則に一致しません。`Bash(aws * s3 rm *)` のような規則も足してください。
+`aws --profile prod s3 rm ...` のようにオプションが間に入る形は、上の規則に一致しません。`Bash(aws * s3 rm *)` のような規則も足してください。権限の規則はコマンドの文字列で判定するので、書き方を変えると一致しないことがあります。
 
 ## 検証ループ
 
