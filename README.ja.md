@@ -2,11 +2,20 @@
 
 [English](README.md)
 
-Claude Code に、危ない操作を止めるハーネスを足すプラグインです。
+Claude Code が危ない操作をしそうなときに止め、終える前の検証と push 前のレビューを促すプラグインです。
 
-- ガード: フックで、危ない操作を止めるか、確認 (ask) に回します。
-- 検証ループ: 応答を終える前に、プロジェクトの `.claude/verify.sh` を走らせます。`/code-guard:setup-verify` で作れます。
-- レビュー: `/code-guard:review-loop` が差分をレビューして直し、`/code-guard:doc-code-consistency` が文書と実装を照合します。フックが、各コミットの最初の push の前にレビューを求めます。
+```mermaid
+flowchart LR
+    A["Claude が操作する"] -->|ガード| B["応答を終える"]
+    B -->|検証ループ| C["git push する"]
+    C -->|レビューの促し| D["push される"]
+```
+
+| いつ | 何が起きるか |
+|---|---|
+| コマンドやファイルの操作の前 | [ガード](#止めるもの)が、危ない操作を止めるか、確認を出す |
+| ファイルを変えて応答を終えるとき | [検証ループ](#検証ループ)が、`.claude/verify.sh` を走らせる |
+| Claude が `git push` するとき | 各コミットの最初の push を止め、[レビュー](#レビューと-push-の前の促し)を求める |
 
 詳しい規則は [docs/spec.md](docs/spec.md) にあります。
 
@@ -21,6 +30,15 @@ claude plugin install code-guard@claude-code-guard
 
 - 必要なもの: bash 3.2 以上、`jq`、`perl`。対象は macOS と Linux です。
 - デスクトップ版の手順、確かめ方、更新、削除は [docs/setup.ja.md](docs/setup.ja.md) にあります。
+
+## 最初にやること
+
+導入しただけで、ガードとレビューの促しは動きます。検証ループは、次の準備が要ります。
+
+1. 使うプロジェクトで `/code-guard:setup-verify` を実行し、`.claude/verify.sh` を作る。
+2. 中身を読み、[ターミナルで承認する](#検証ループ)。
+
+動いているかの確かめ方は [docs/setup.ja.md](docs/setup.ja.md#動いていることを確かめる) にあります。設定を変えるときは[設定](#設定)を見てください。
 
 ## 止めるもの
 
@@ -61,38 +79,67 @@ claude plugin install code-guard@claude-code-guard
 | `gcp` | block: ディスクやプロジェクトの削除、Secret Manager の値の出力 |
 | `cloudflare` | block: `wrangler` の deploy / delete / secret の変更 |
 
-## 検証ループ
+### パックが対象にしていないもの
 
-ファイルを変えたまま応答を終えようとしたとき、プロジェクトに `.claude/verify.sh` があれば、Stop フックが走らせます。
+パックは 4 つのツールの一部の操作だけを見ます。クラウドや CLI を網羅していません。たとえば `aws` と `az` の削除やデプロイを判定するパックはありません。
 
-- 失敗したら、出力の末尾 80 行を Claude に返します。1 回の中で `verify_max_retry` 回 (既定 3) 失敗したら、ユーザーに知らせて通します。
-- `.claude/verify.sh` が無いときは、ループは動きません。セッションにつき 1 回、そのことを知らせます。
-- 雛形は `/code-guard:setup-verify` で作れます。
+足りない分は、Claude Code の権限設定 (`~/.claude/settings.json`) に足します。次は例です。
 
-クローンしたリポジトリの `verify.sh` は他人が書いたコードなので、あなたが承認した内容のときだけ走らせます。中身を読んだうえで、ターミナルで承認します。
-
-```bash
-bash <プラグインのディレクトリ>/scripts/trust-verify.sh [プロジェクトのディレクトリ]
+```json
+{
+  "permissions": {
+    "deny": ["Bash(aws s3 rm *)", "Bash(az group delete *)"],
+    "ask": ["Bash(aws cloudformation deploy *)"]
+  }
+}
 ```
 
-- ファイルの全体と SHA-256 を表示し、`yes` と打ったときだけ承認します。ファイルを変えると、承認は外れます。
-- 承認するまでは走らせず、セッションの開始時と、ターンの終わりに 1 回、知らせます。
+`aws --profile prod s3 rm ...` のようにオプションが間に入る形は、上の規則に一致しません。`Bash(aws * s3 rm *)` のような規則も足してください。権限の規則はコマンドの文字列で判定するので、書き方を変えると一致しないことがあります。
+
+## 検証ループ
+
+ファイルを変えたまま応答を終えようとしたとき、プロジェクトに `.claude/verify.sh` があれば走らせます。
+
+| 状態 | 動き |
+|---|---|
+| 成功 | そのまま終わる |
+| 失敗 | 出力の末尾 80 行を Claude に返し、直させる |
+| 1 回の中で `verify_max_retry` 回 (既定 3) 失敗 | ユーザーに知らせて通す |
+| `verify.sh` が無い | 走らせない。セッションにつき 1 回知らせる |
+| 未承認 | 走らせない。セッションの開始時と、ターンの終わりに 1 回知らせる |
+
+### verify.sh の承認
+
+クローンしたリポジトリの `verify.sh` は他人が書いたコードなので、承認した内容のときだけ走らせます。
+
+1. `.claude/verify.sh` を作る (`/code-guard:setup-verify`)。
+2. ターミナルで次を実行する。ファイルの全体と SHA-256 が表示される。
+
+   ```bash
+   bash <プラグインのディレクトリ>/scripts/trust-verify.sh [プロジェクトのディレクトリ]
+   ```
+
+3. 中身を確かめて `yes` と打つ。
+
+- ファイルを変えると承認は外れます。
 - 承認が及ぶのは `verify.sh` 自身だけです。それが呼ぶファイル (`make`、`npm test`) には及びません。
-- pre-push や CI からも同じ検査を呼ぶ方法は、[docs/setup.ja.md](docs/setup.ja.md#検証を-pre-push-や-ci-からも呼ぶ) にあります。
+- pre-push や CI から同じ検査を呼ぶ方法は [docs/setup.ja.md](docs/setup.ja.md#検証を-pre-push-や-ci-からも呼ぶ) にあります。
 
 ## レビューと push の前の促し
 
-- `/code-guard:review-loop` は、ブランチの差分をレビューして直し、指摘が出なくなるまで繰り返します。各周で、承認済みの `.claude/verify.sh` を走らせます。
-- `git push` のフックは、各コミットの最初の push を止めます。止めたあとにレビューのループが走ったら、再試行を通します。そのコミットでレビューのループをすでに呼んでいれば、止めません (利用者がスラッシュコマンドで呼んだ分は数えません)。止めないのは、`cd <移り先> &&` と今のブランチを送る単純な push だけのコマンドで、各語はそのまま書くか、全体を引用符で包んだものに限ります。ただし、ブランチ名 (refspec) を引用符で包んだ push は止めます。レビューを呼んだ後に足したコミット (直しのコミットを含む) には、この扱いはありません。ただし、フックが一度止めた後にレビューのループが走った場合は、その上に足した直しのコミットを一度だけ通します。記録するのはセッションの作業フォルダの HEAD なので、そこから別のリポジトリをレビューした場合も、作業フォルダ側のコミットがレビュー済みになります。規則は `scripts/pre-push-review.sh` の先頭のコメントにあります。
-- オプション `pre_push_review` (既定は有効) で、この促しを切れます。スキルには影響しません。
+| 使うもの | 内容 |
+|---|---|
+| `/code-guard:review-loop` | ブランチの差分をレビューして直し、指摘が出なくなるまで繰り返す。各周で、承認済みの `verify.sh` を走らせる |
+| `/code-guard:doc-code-consistency` | 文書と実装を照合する |
+| `git push` のフック | 各コミットの最初の push を止める。止めた後にレビューのループが走れば、再試行を通す |
 
-## code-loops からの移行
-
-別プラグインだった code-loops (0.3.8 まで) と code-workflow の機能は、0.8.0 から code-guard に入りました。両方をアンインストールして `code-guard@claude-code-guard` を入れ、`pre_push_review` などの設定をこちらで設定し直します。手順は [CHANGELOG.md](CHANGELOG.md) の 0.8.0 にあります。古いものが有効なままだと、同じフックが二重に動くので、セッションの開始時に警告します。
+- 同じコミットで Claude がレビューのループを呼び済みなら、単純な push は止めません。
+- 促しは、設定の `pre_push_review` を `false` にすると切れます。スキルには影響しません。
+- 通す条件の例外は [docs/spec.md](docs/spec.md#push-の前のレビューの促し) にあります。
 
 ## 設定
 
-`/plugin` の設定の画面で変えます。読まれるのはユーザーと managed の settings だけで、プロジェクトごとの上書きはできません。
+全項目に既定値があるので、設定しなくても動きます。`/plugin` の設定の画面で変えます。読まれるのはユーザーと managed の settings だけで、プロジェクトごとの上書きはできません。
 
 | キー | 既定 | 内容 |
 |---|---|---|
@@ -117,6 +164,10 @@ bash <プラグインのディレクトリ>/scripts/trust-verify.sh [プロジ�
 プロジェクトの `.claude/settings.json` の `enabledPlugins` は、ユーザーの設定より優先されます。クローンしたリポジトリがプラグインを外していても、外されたプラグインはフックを動かさないので、code-guard 自身では気づけません。
 
 気づくための SessionStart フック (`scripts/check-enabled.sh`) の登録は、[docs/setup.ja.md](docs/setup.ja.md#リポジトリがプラグインを外すとき) にあります。
+
+## code-loops からの移行
+
+別プラグインだった code-loops (0.3.8 まで) と code-workflow の機能は、0.8.0 から code-guard に入りました。両方をアンインストールして `code-guard@claude-code-guard` を入れ、`pre_push_review` などの設定をこちらで設定し直します。手順は [CHANGELOG.md](CHANGELOG.md) の 0.8.0 にあります。古いものが有効なままだと、同じフックが二重に動くので、セッションの開始時に警告します。
 
 ## 動作を確かめた版
 
