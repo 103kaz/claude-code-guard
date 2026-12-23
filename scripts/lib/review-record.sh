@@ -17,3 +17,52 @@ reviewed_marker() {
   [ -n "$key" ] || return 1
   printf '%s/reviewed-%s' "$(pre_push_state_dir)" "$key"
 }
+
+# reviewed_content_file <top of the repository> <HEAD>: the content of the working tree that the review loop
+# read at that commit, as tree hashes, one per line.
+reviewed_content_file() {
+  local key
+  key=$(record_name "$1 $2")
+  [ -n "$key" ] || return 1
+  printf '%s/content-%s' "$(pre_push_state_dir)" "$key"
+}
+
+# worktree_trees <top of the repository>: the tree a commit of the whole working tree would have, without the
+# untracked files and then with them. The index and the objects are temporary, so nothing is written to the
+# repository (an untracked secret would stay in its objects). Many or large untracked files are not copied.
+worktree_trees() (
+  cd "$1" 2>/dev/null || exit 1
+  index=$(git rev-parse --git-path index) && objects=$(git rev-parse --git-path objects) || exit 1
+  objects=$(cd "$objects" && pwd) || exit 1
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/code-guard-review.XXXXXX" 2>/dev/null) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir "$tmp/objects" && cp "$index" "$tmp/index" || exit 1
+  export GIT_INDEX_FILE=$tmp/index GIT_OBJECT_DIRECTORY=$tmp/objects
+  export GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects
+  git add -u . && git write-tree || exit 1
+  git ls-files -z --others --exclude-standard | xargs -0 ls -lnd -- |
+    awk '{ n++; size += $5 } END { exit (n > 1000 || size > 50 * 1024 * 1024) }' || exit 0
+  git add -A . && git write-tree
+) 2>/dev/null
+
+# record_content <top of the repository> <HEAD>: add the content of the working tree to the record of that commit.
+record_content() {
+  local file trees
+  file=$(reviewed_content_file "$1" "$2") || return 1
+  trees=$(worktree_trees "$1")
+  [ -n "$trees" ] || return 1
+  { mkdir -p "$(pre_push_state_dir)" && printf '%s\n' "$trees" >>"$file"; } 2>/dev/null
+}
+
+# content_reviewed <top of the repository> <HEAD>: whether that commit is one commit (not a merge) on top of
+# one at which the loop was called, and holds just the content that was recorded there. With more commits, what
+# only an earlier one holds would go unseen.
+content_reviewed() {
+  local parents file tree
+  parents=$(git -C "$1" rev-list --parents -n 1 "$2" 2>/dev/null) || return 1
+  parents=${parents#* }
+  case $parents in "$2" | *' '*) return 1 ;; esac
+  file=$(reviewed_content_file "$1" "$parents") && [ -r "$file" ] || return 1
+  tree=$(git -C "$1" rev-parse --verify -q "$2^{tree}") || return 1
+  grep -Fqx -- "$tree" "$file"
+}

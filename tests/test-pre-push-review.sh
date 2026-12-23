@@ -7,13 +7,18 @@ trap 'rm -rf "$work"' EXIT
 export CLAUDE_PLUGIN_DATA=$work/data
 repo=$work/my\ repo
 git init -q "$repo"
-commit() { git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
+# Each commit changes a file: a commit with the content of a reviewed one is let through.
+commit() {
+  printf '%s\n' "$1" >>"$repo/content"
+  git -C "$repo" add content
+  git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m "$1"
+}
 commit a
 
 fail=0
 # A PATH without jq, to test the fallback that parses the JSON by hand.
 mkdir "$work/nojq-bin"
-for tool in bash git sed grep cat cut find shasum head mkdir awk wc tail tr sort; do
+for tool in bash git sed grep cat cut find shasum head mkdir awk wc tail tr sort mktemp cp rm xargs ls; do
   ln -s "$(command -v "$tool")" "$work/nojq-bin/$tool"
 done
 # check <expected exit> <cwd> <command>; set NOJQ=1 to run the hook without jq
@@ -470,7 +475,11 @@ NOJQ=1 check 0 "$repo" 'git push origin HEAD'
 # The record is for one repository and one HEAD, and does not cover another branch's commits.
 reviewed=$work/reviewed
 git init -q -b main "$reviewed"
-rcommit() { git -C "$reviewed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"; }
+rcommit() {
+  printf '%s\n' "$1" >>"$reviewed/content"
+  git -C "$reviewed" add content
+  git -C "$reviewed" -c user.name=t -c user.email=t@t commit -q -m "$1"
+}
 rcommit a
 git -C "$reviewed" switch -q -c other
 rcommit b
@@ -529,4 +538,162 @@ review "$reviewed" code-guard:review-loop
 TRANSCRIPT=$transcript check 0 "$reviewed" 'git push origin feat'
 rcommit e
 TRANSCRIPT=$transcript check 2 "$reviewed" 'git push origin feat'
+
+# The content that was reviewed goes through once it is committed as it is.
+content=$work/con\ tent
+git init -q -b main "$content"
+cgit() { git -C "$content" -c user.name=t -c user.email=t@t "$@"; }
+printf 'a\n' >"$content/a"
+cgit add . && cgit commit -q -m base
+# fresh <branch>: a new branch from main with one uncommitted change to a tracked file.
+fresh() {
+  cgit reset -q --hard && cgit clean -qfd && cgit switch -q -c "$1" main
+  printf '%s\n' "$1" >"$content/a"
+}
+finish='bash "/x/code guard/scripts/record-review.sh" done'
+
+fresh c1 # no findings: reviewed, committed, pushed
+review "$content" code-guard:review-loop
+cgit commit -q -am c1
+check 0 "$content" 'git push -u origin c1'
+cgit commit -q --allow-empty -m more
+check 2 "$content" 'git push -u origin c1'
+
+fresh c2 # the loop's fixes are covered by done
+review "$content" code-guard:review-loop
+echo fix >>"$content/a"
+check 0 "$content" "$finish"
+cgit commit -q -am c2
+check 0 "$content" 'git push origin c2'
+
+fresh c3 # fixes without done
+review "$content" code-guard:review-loop
+echo fix >>"$content/a"
+cgit commit -q -am c3
+check 2 "$content" 'git push origin c3'
+
+fresh c4 # a change after the loop
+review "$content" code-guard:review-loop
+check 0 "$content" "$finish"
+echo later >>"$content/a"
+cgit commit -q -am c4
+check 2 "$content" 'git push origin c4'
+
+fresh c5 # done without a call of the loop at this commit
+cgit commit -q -am c5
+echo x >>"$content/a"
+check 0 "$content" "$finish"
+cgit commit -q -am c5b
+check 2 "$content" 'git push origin c5'
+
+fresh c6 # two commits: the first may hold what the last no longer shows
+review "$content" code-guard:review-loop
+cp "$content/a" "$work/a.keep"
+echo secret >>"$content/a"
+cgit commit -q -am c6
+cp "$work/a.keep" "$content/a"
+cgit commit -q -am c6b
+check 2 "$content" 'git push origin c6'
+
+fresh c7 # a merge with the reviewed content
+review "$content" code-guard:review-loop
+tree=$(cgit stash create)^{tree}
+side=$(cgit commit-tree -p main -m side 'main^{tree}')
+cgit update-ref refs/heads/c7 "$(cgit commit-tree -p main -p "$side" -m merge "$tree")"
+check 2 "$content" 'git push origin c7'
+
+fresh c8 # an amend replaces the reviewed commit
+cgit commit -q -am c8
+echo x >>"$content/a"
+review "$content" code-guard:review-loop
+cgit commit -q -a --amend -m c8
+check 2 "$content" 'git push origin c8'
+
+# Untracked files: left out, committed (from a call in a subdirectory), committed in part.
+fresh c9
+echo n >"$content/new"
+review "$content" code-guard:review-loop
+cgit commit -q -am c9
+check 0 "$content" 'git push origin c9'
+fresh c10
+echo n >"$content/new"
+mkdir "$content/sub"
+echo n >"$content/sub/new 2"
+review "$content/sub" code-guard:review-loop
+cgit add -A && cgit commit -q -m c10
+check 0 "$content" 'git push origin c10'
+fresh c11
+echo n >"$content/new"
+echo n >"$content/new2"
+review "$content" code-guard:review-loop
+cgit add new && cgit commit -q -am c11
+check 2 "$content" 'git push origin c11'
+
+fresh c12 # part of the change of a tracked file
+echo x >>"$content/a"
+cgit add a
+echo y >>"$content/a"
+review "$content" code-guard:review-loop
+cgit commit -q -m c12
+check 2 "$content" 'git push origin c12'
+
+fresh c13 # the other conditions of a plain push still hold
+review "$content" code-guard:review-loop
+cgit commit -q -am c13
+check 2 "$content" 'git commit --allow-empty -m x && git push origin c13'
+check 2 "$content" 'git push origin c13 c4'
+
+# Only a lone done command counts. Each form is tried on a branch of its own.
+i=0
+while IFS= read -r form; do
+  i=$((i + 1))
+  fresh "form$i"
+  review "$content" code-guard:review-loop
+  echo fix >>"$content/a"
+  check 0 "$content" "$form"
+  cgit commit -q -am "form$i"
+  check 2 "$content" "git push origin form$i"
+done <<'EOF'
+echo x >> a; bash /x/scripts/record-review.sh done
+bash /x/scripts/record-review.sh done; echo x >> a
+echo "bash /x/scripts/record-review.sh done"
+bash "$X/record-review.sh" done
+bash /x/scripts/record-review.sh done now
+bash /x/scripts/record-review.sh
+EOF
+
+fresh c14
+NOJQ=1 review "$content" code-guard:review-loop
+echo fix >>"$content/a"
+NOJQ=1 check 0 "$content" 'bash /x/scripts/record-review.sh done'
+cgit commit -q -am c14
+NOJQ=1 check 0 "$content" 'git push origin c14'
+
+# Too many untracked files: only the content without them is recorded.
+fresh c15
+(cd "$content" && for n in $(seq 1001); do : >"many$n"; done)
+review "$content" code-guard:review-loop
+cgit add -A && cgit commit -q -m c15
+check 2 "$content" 'git push origin c15'
+
+# Recording leaves the repository alone: no object, the same index, nothing left in the temporary directory.
+fresh c16
+echo unignored >"$content/new"
+mkdir "$work/tmp"
+before=$(cgit count-objects; shasum <"$content/.git/index")
+TMPDIR=$work/tmp review "$content" code-guard:review-loop
+after=$(cgit count-objects; shasum <"$content/.git/index")
+if [ "$before" = "$after" ] && [ -z "$(ls -A "$work/tmp")" ]; then
+  echo "ok   recording writes nothing to the repository"
+else
+  echo "FAIL recording wrote: $before -> $after"
+  fail=1
+fi
+# Without a temporary directory the content is not recorded.
+fresh c17
+TMPDIR=$work/none review "$content" code-guard:review-loop
+cgit commit -q -am c17
+check 2 "$content" 'git push origin c17'
+# The command itself does nothing and does not wait for input.
+if bash "$record" done; then echo "ok   done exits 0"; else echo "FAIL done"; fail=1; fi
 exit $fail

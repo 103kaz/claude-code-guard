@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # PreToolUse hook (Bash): the first `git push` for a given HEAD is blocked with
 # a request to run /code-guard:review-loop, unless record-review.sh saw the loop called at that HEAD
-# (then it goes through only on a line made of cd and plain pushes of the checked-out branch). The attempt is recorded together with
+# (then it goes through only on a line made of cd and plain pushes of the checked-out branch), or HEAD is one
+# commit of just the content that the loop read (recorded at the call and at `record-review.sh done`, which
+# this hook sees). The attempt is recorded together with
 # the length of the session transcript at that moment. A retry of the same push
 # (same HEAD, same push words) goes through once the transcript shows the review
 # loop was run after the block; without a readable transcript the retry goes
@@ -79,6 +81,22 @@ reviewed_since() {
 # shellcheck source=lib/review-record.sh disable=SC1091 # followed only with -x; CI checks the file itself
 . "${0%/*}/lib/review-record.sh" || exit 0
 [ -n "$cwd" ] || cwd=$PWD
+
+# The end of the review loop: record the content of the working tree, with the loop's fixes. Only for the command
+# on its own (the hook runs before it, so anything else on the line could change the files), and only when the
+# loop was called at this commit.
+case $command_line in
+  *record-review.sh*done*)
+    blank=$'[ \t]'
+    done_re="^$blank*bash$blank+(\"[^\"\$\`\\\\]*/record-review\\.sh\"|[A-Za-z0-9_./+@:=-]*/record-review\\.sh)$blank+done$blank*\$"
+    if [[ $command_line =~ $done_re ]]; then
+      top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) &&
+        head=$(git -C "$cwd" rev-parse --verify -q HEAD) &&
+        [ -e "$(reviewed_marker "$top" "$head")" ] && record_content "$top" "$head"
+      exit 0
+    fi
+    ;;
+esac
 
 # Most Bash calls have no push in them: leave before any work.
 case $command_line in *push*) ;; *) exit 0 ;; esac
@@ -285,8 +303,9 @@ judge() {
   # The last block of this push on this branch (same repository, branch and push words), with the
   # blocked HEAD in front of the record. The branch is in the key because a bare `git push` names none.
   last=$state_dir/last-$(record_name "$top $(git -C "$dir" symbolic-ref -q HEAD) $words")
-  # The review loop was called at this commit: nothing to ask. Only for a plain push of this branch.
-  if [ -z "$others" ] && [ -e "$(reviewed_marker "$top" "$head")" ] && plain_line && plain_push "$dir" "$plain"; then
+  # The review loop was called at this commit, or read just its content: nothing to ask. Only for a plain push of this branch.
+  if [ -z "$others" ] && { [ -e "$(reviewed_marker "$top" "$head")" ] || content_reviewed "$top" "$head"; } &&
+    plain_line && plain_push "$dir" "$plain"; then
     rm -f "$last"
     return 0
   fi
