@@ -2,8 +2,8 @@
 # PreToolUse hook (Bash): the first `git push` for a given HEAD is blocked with
 # a request to run /code-guard:review-loop, unless record-review.sh saw the loop called at that HEAD
 # (then it goes through only on a line made of cd and plain pushes of the checked-out branch), or HEAD is one
-# commit of just the content that the loop read (recorded at the call and at `record-review.sh done`, which
-# this hook sees). The attempt is recorded together with
+# commit of just the content that the loop ended with (recorded at `record-review.sh done`, which this hook
+# sees). The attempt is recorded together with
 # the length of the session transcript at that moment. A retry of the same push
 # (same HEAD, same push words) goes through once the transcript shows the review
 # loop was run after the block; without a readable transcript the retry goes
@@ -303,7 +303,7 @@ judge() {
   # The last block of this push on this branch (same repository, branch and push words), with the
   # blocked HEAD in front of the record. The branch is in the key because a bare `git push` names none.
   last=$state_dir/last-$(record_name "$top $(git -C "$dir" symbolic-ref -q HEAD) $words")
-  # The review loop was called at this commit, or read just its content: nothing to ask. Only for a plain push of this branch.
+  # The review loop was called at this commit, or ended with just its content: nothing to ask. Only for a plain push of this branch.
   if [ -z "$others" ] && { [ -e "$(reviewed_marker "$top" "$head")" ] || content_reviewed "$top" "$head"; } &&
     plain_line && plain_push "$dir" "$plain"; then
     rm -f "$last"

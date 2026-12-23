@@ -18,8 +18,8 @@ reviewed_marker() {
   printf '%s/reviewed-%s' "$(pre_push_state_dir)" "$key"
 }
 
-# reviewed_content_file <top of the repository> <HEAD>: the content of the working tree that the review loop
-# read at that commit, as tree hashes, one per line.
+# reviewed_content_file <top of the repository> <HEAD>: the content of the working tree at the end of the
+# review loop called at that commit, as tree hashes, one per line.
 reviewed_content_file() {
   local key
   key=$(record_name "$1 $2")
@@ -34,9 +34,13 @@ worktree_trees() (
   cd "$1" 2>/dev/null || exit 1
   index=$(git rev-parse --git-path index) && objects=$(git rev-parse --git-path objects) || exit 1
   objects=$(cd "$objects" && pwd) || exit 1
+  # What a killed run left behind (it may hold a copy of an untracked file).
+  find "${TMPDIR:-/tmp}/" -maxdepth 1 -type d -name 'code-guard-review.*' -mmin +60 -exec rm -rf {} +
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/code-guard-review.XXXXXX" 2>/dev/null) || exit 1
   trap 'rm -rf "$tmp"' EXIT
-  mkdir "$tmp/objects" && cp "$index" "$tmp/index" || exit 1
+  trap 'exit 1' HUP INT TERM
+  # -p: git compares the time of the index with those of the files to find late edits.
+  mkdir "$tmp/objects" && cp -p "$index" "$tmp/index" || exit 1
   export GIT_INDEX_FILE=$tmp/index GIT_OBJECT_DIRECTORY=$tmp/objects
   export GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects
   git add -u . && git write-tree || exit 1
@@ -45,13 +49,15 @@ worktree_trees() (
   git add -A . && git write-tree
 ) 2>/dev/null
 
-# record_content <top of the repository> <HEAD>: add the content of the working tree to the record of that commit.
+# record_content <top of the repository> <HEAD>: record the content of the working tree for that commit, in
+# place of an earlier one.
 record_content() {
   local file trees
   file=$(reviewed_content_file "$1" "$2") || return 1
+  rm -f "$file" 2>/dev/null
   trees=$(worktree_trees "$1")
   [ -n "$trees" ] || return 1
-  { mkdir -p "$(pre_push_state_dir)" && printf '%s\n' "$trees" >>"$file"; } 2>/dev/null
+  { mkdir -p "$(pre_push_state_dir)" && printf '%s\n' "$trees" >"$file"; } 2>/dev/null
 }
 
 # content_reviewed <top of the repository> <HEAD>: whether that commit is one commit (not a merge) on top of

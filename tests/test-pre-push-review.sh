@@ -552,8 +552,14 @@ fresh() {
 }
 finish='bash "/x/code guard/scripts/record-review.sh" done'
 
+# loop: a review loop from its call to its end, with nothing changed in between.
+loop() {
+  review "$content" code-guard:review-loop
+  check 0 "$content" "$finish"
+}
+
 fresh c1 # no findings: reviewed, committed, pushed
-review "$content" code-guard:review-loop
+loop
 cgit commit -q -am c1
 check 0 "$content" 'git push -u origin c1'
 cgit commit -q --allow-empty -m more
@@ -566,15 +572,13 @@ check 0 "$content" "$finish"
 cgit commit -q -am c2
 check 0 "$content" 'git push origin c2'
 
-fresh c3 # fixes without done
+fresh c3 # a loop that did not end: what it was called with is not reviewed
 review "$content" code-guard:review-loop
-echo fix >>"$content/a"
 cgit commit -q -am c3
 check 2 "$content" 'git push origin c3'
 
 fresh c4 # a change after the loop
-review "$content" code-guard:review-loop
-check 0 "$content" "$finish"
+loop
 echo later >>"$content/a"
 cgit commit -q -am c4
 check 2 "$content" 'git push origin c4'
@@ -587,7 +591,7 @@ cgit commit -q -am c5b
 check 2 "$content" 'git push origin c5'
 
 fresh c6 # two commits: the first may hold what the last no longer shows
-review "$content" code-guard:review-loop
+loop
 cp "$content/a" "$work/a.keep"
 echo secret >>"$content/a"
 cgit commit -q -am c6
@@ -596,7 +600,7 @@ cgit commit -q -am c6b
 check 2 "$content" 'git push origin c6'
 
 fresh c7 # a merge with the reviewed content
-review "$content" code-guard:review-loop
+loop
 tree=$(cgit stash create)^{tree}
 side=$(cgit commit-tree -p main -m side 'main^{tree}')
 cgit update-ref refs/heads/c7 "$(cgit commit-tree -p main -p "$side" -m merge "$tree")"
@@ -605,14 +609,14 @@ check 2 "$content" 'git push origin c7'
 fresh c8 # an amend replaces the reviewed commit
 cgit commit -q -am c8
 echo x >>"$content/a"
-review "$content" code-guard:review-loop
+loop
 cgit commit -q -a --amend -m c8
 check 2 "$content" 'git push origin c8'
 
 # Untracked files: left out, committed (from a call in a subdirectory), committed in part.
 fresh c9
 echo n >"$content/new"
-review "$content" code-guard:review-loop
+loop
 cgit commit -q -am c9
 check 0 "$content" 'git push origin c9'
 fresh c10
@@ -620,12 +624,13 @@ echo n >"$content/new"
 mkdir "$content/sub"
 echo n >"$content/sub/new 2"
 review "$content/sub" code-guard:review-loop
+check 0 "$content/sub" "$finish"
 cgit add -A && cgit commit -q -m c10
 check 0 "$content" 'git push origin c10'
 fresh c11
 echo n >"$content/new"
 echo n >"$content/new2"
-review "$content" code-guard:review-loop
+loop
 cgit add new && cgit commit -q -am c11
 check 2 "$content" 'git push origin c11'
 
@@ -633,12 +638,34 @@ fresh c12 # part of the change of a tracked file
 echo x >>"$content/a"
 cgit add a
 echo y >>"$content/a"
-review "$content" code-guard:review-loop
+loop
 cgit commit -q -m c12
 check 2 "$content" 'git push origin c12'
 
-fresh c13 # the other conditions of a plain push still hold
+fresh c18 # the last end counts: the content of an earlier one is dropped
+loop
+cp "$content/a" "$work/a.keep"
+echo x >>"$content/a"
+loop
+cp "$work/a.keep" "$content/a"
+cgit commit -q -am c18
+check 2 "$content" 'git push origin c18'
+
+fresh c20 # a second loop that did not end takes the record of the first away
+loop
 review "$content" code-guard:review-loop
+cgit commit -q -am c20
+check 2 "$content" 'git push origin c20'
+
+fresh c19 # an edit of the same size right after the index was written
+loop
+printf '%s\n' c91 >"$content/a"
+check 0 "$content" "$finish"
+cgit commit -q -am c19
+check 0 "$content" 'git push origin c19'
+
+fresh c13 # the other conditions of a plain push still hold
+loop
 cgit commit -q -am c13
 check 2 "$content" 'git commit --allow-empty -m x && git push origin c13'
 check 2 "$content" 'git push origin c13 c4'
@@ -649,7 +676,6 @@ while IFS= read -r form; do
   i=$((i + 1))
   fresh "form$i"
   review "$content" code-guard:review-loop
-  echo fix >>"$content/a"
   check 0 "$content" "$form"
   cgit commit -q -am "form$i"
   check 2 "$content" "git push origin form$i"
@@ -672,7 +698,7 @@ NOJQ=1 check 0 "$content" 'git push origin c14'
 # Too many untracked files: only the content without them is recorded.
 fresh c15
 (cd "$content" && for n in $(seq 1001); do : >"many$n"; done)
-review "$content" code-guard:review-loop
+loop
 cgit add -A && cgit commit -q -m c15
 check 2 "$content" 'git push origin c15'
 
@@ -681,7 +707,9 @@ fresh c16
 echo unignored >"$content/new"
 mkdir "$work/tmp"
 before=$(cgit count-objects; shasum <"$content/.git/index")
-TMPDIR=$work/tmp review "$content" code-guard:review-loop
+mkdir "$work/tmp/code-guard-review.old" && touch -t 202001010000 "$work/tmp/code-guard-review.old"
+review "$content" code-guard:review-loop
+TMPDIR=$work/tmp check 0 "$content" "$finish"
 after=$(cgit count-objects; shasum <"$content/.git/index")
 if [ "$before" = "$after" ] && [ -z "$(ls -A "$work/tmp")" ]; then
   echo "ok   recording writes nothing to the repository"
@@ -691,7 +719,8 @@ else
 fi
 # Without a temporary directory the content is not recorded.
 fresh c17
-TMPDIR=$work/none review "$content" code-guard:review-loop
+review "$content" code-guard:review-loop
+TMPDIR=$work/none check 0 "$content" "$finish"
 cgit commit -q -am c17
 check 2 "$content" 'git push origin c17'
 # The command itself does nothing and does not wait for input.
