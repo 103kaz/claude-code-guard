@@ -706,11 +706,17 @@ check 2 "$content" 'git push origin c15'
 fresh c16
 echo unignored >"$content/new"
 mkdir "$work/tmp"
-before=$(cgit count-objects; shasum <"$content/.git/index")
+cgit config core.splitIndex true
+printf '#!/bin/sh\n: >"%s"\n' "$work/hook-ran" >"$content/.git/hooks/post-index-change"
+chmod +x "$content/.git/hooks/post-index-change"
+before=$(find "$content/.git" -type f | sort; shasum <"$content/.git/index")
 mkdir "$work/tmp/code-guard-review.old" && touch -t 202001010000 "$work/tmp/code-guard-review.old"
 review "$content" code-guard:review-loop
 TMPDIR=$work/tmp check 0 "$content" "$finish"
-after=$(cgit count-objects; shasum <"$content/.git/index")
+after=$(find "$content/.git" -type f | sort; shasum <"$content/.git/index")
+[ ! -e "$work/hook-ran" ] || { echo "FAIL recording ran a hook of the repository"; fail=1; }
+rm "$content/.git/hooks/post-index-change"
+cgit config --unset core.splitIndex
 if [ "$before" = "$after" ] && [ -z "$(ls -A "$work/tmp")" ]; then
   echo "ok   recording writes nothing to the repository"
 else

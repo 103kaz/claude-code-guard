@@ -29,7 +29,7 @@ reviewed_content_file() {
 
 # worktree_trees <top of the repository>: the tree a commit of the whole working tree would have, without the
 # untracked files and then with them. The index and the objects are temporary, so nothing is written to the
-# repository (an untracked secret would stay in its objects). Many or large untracked files are not copied.
+# repository (an untracked secret would stay in its objects), except what a clean filter stores by itself. Many or large untracked files are not copied.
 worktree_trees() (
   cd "$1" 2>/dev/null || exit 1
   index=$(git rev-parse --git-path index) && objects=$(git rev-parse --git-path objects) || exit 1
@@ -43,10 +43,12 @@ worktree_trees() (
   mkdir "$tmp/objects" && cp -p "$index" "$tmp/index" || exit 1
   export GIT_INDEX_FILE=$tmp/index GIT_OBJECT_DIRECTORY=$tmp/objects
   export GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects
-  git add -u . && git write-tree || exit 1
+  # A split index would write its shared part to the repository, and a hook of the repository could do anything.
+  tree_git() { git -c core.splitIndex=false -c core.hooksPath=/dev/null "$@"; }
+  tree_git add -u . && tree_git write-tree || exit 1
   git ls-files -z --others --exclude-standard | xargs -0 ls -lnd -- |
     awk '{ n++; size += $5 } END { exit (n > 1000 || size > 50 * 1024 * 1024) }' || exit 0
-  git add -A . && git write-tree
+  tree_git add -A . && tree_git write-tree
 ) 2>/dev/null
 
 # record_content <top of the repository> <HEAD>: record the content of the working tree for that commit, in
