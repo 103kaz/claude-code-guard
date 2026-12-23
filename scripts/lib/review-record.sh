@@ -43,10 +43,11 @@ worktree_trees() (
   mkdir "$tmp/objects" && cp -p "$index" "$tmp/index" || exit 1
   export GIT_INDEX_FILE=$tmp/index GIT_OBJECT_DIRECTORY=$tmp/objects
   export GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects
-  # A split index would write its shared part to the repository, and a hook of the repository could do anything.
-  tree_git() { git -c core.splitIndex=false -c core.hooksPath=/dev/null "$@"; }
+  # A split index would write its shared part to the repository. An fsmonitor and the hook for a changed index
+  # (a file, or in the config) are programs that the repository can choose.
+  tree_git() { git -c core.splitIndex=false -c core.fsmonitor=false -c hook.post-index-change.enabled=false -c core.hooksPath=/dev/null "$@"; }
   tree_git add -u . && tree_git write-tree || exit 1
-  git ls-files -z --others --exclude-standard | xargs -0 ls -lnd -- |
+  tree_git ls-files -z --others --exclude-standard | xargs -0 ls -lnd -- |
     awk '{ n++; size += $5 } END { exit (n > 1000 || size > 50 * 1024 * 1024) }' || exit 0
   tree_git add -A . && tree_git write-tree
 ) 2>/dev/null

@@ -707,15 +707,27 @@ fresh c16
 echo unignored >"$content/new"
 mkdir "$work/tmp"
 cgit config core.splitIndex true
-printf '#!/bin/sh\n: >"%s"\n' "$work/hook-ran" >"$content/.git/hooks/post-index-change"
-chmod +x "$content/.git/hooks/post-index-change"
+# What the repository can have git run: a hook file, a hook in the config (git 2.54 or later) and an fsmonitor.
+for kind in file config fsmonitor; do
+  printf '#!/bin/sh\n: >"%s"\n' "$work/ran-$kind" >"$work/run-$kind"
+  chmod +x "$work/run-$kind"
+done
+cp "$work/run-file" "$content/.git/hooks/post-index-change"
+cgit config hook.idx.event post-index-change
+cgit config hook.idx.command "'$work/run-config'"
+cgit config core.fsmonitor "$work/run-fsmonitor"
+rm -f "$work"/ran-*
 before=$(find "$content/.git" -type f | sort; shasum <"$content/.git/index")
 mkdir "$work/tmp/code-guard-review.old" && touch -t 202001010000 "$work/tmp/code-guard-review.old"
 review "$content" code-guard:review-loop
 TMPDIR=$work/tmp check 0 "$content" "$finish"
 after=$(find "$content/.git" -type f | sort; shasum <"$content/.git/index")
-[ ! -e "$work/hook-ran" ] || { echo "FAIL recording ran a hook of the repository"; fail=1; }
+for kind in file config fsmonitor; do
+  [ ! -e "$work/ran-$kind" ] || { echo "FAIL recording ran a program of the repository ($kind)"; fail=1; }
+done
 rm "$content/.git/hooks/post-index-change"
+cgit config --remove-section hook.idx
+cgit config --unset core.fsmonitor
 cgit config --unset core.splitIndex
 if [ "$before" = "$after" ] && [ -z "$(ls -A "$work/tmp")" ]; then
   echo "ok   recording writes nothing to the repository"
