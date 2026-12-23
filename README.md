@@ -129,7 +129,7 @@ A `verify.sh` from a cloned repository is someone else's code, so it runs only w
 
 | What | Meaning |
 |---|---|
-| `/code-guard:review-loop` | reviews the branch diff, fixes what it finds and repeats until a lap finds nothing. Each lap runs the approved `verify.sh` |
+| `/code-guard:review-loop` | reviews the branch diff, fixes what it finds and repeats until a lap finds nothing. If a lap's fixes are all minor, it verifies them without reviewing them again. Each lap runs the approved `verify.sh` |
 | `/code-guard:doc-code-consistency` | checks documentation against the code |
 | the `git push` hook | blocks the first push of each commit. After the review loop has run, the retry goes through |
 

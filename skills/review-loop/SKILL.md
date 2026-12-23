@@ -1,11 +1,11 @@
 ---
 name: review-loop
-description: Review and fix the current branch's diff before a push or pull request - verify, review, fix, repeat until a lap finds nothing. Use when asked to review-loop, or before opening a pull request.
+description: Review and fix the current branch's diff before a push or pull request - verify, review, fix, repeat until a lap finds nothing or needs only minor fixes. Use when asked to review-loop, or before opening a pull request.
 ---
 
 # review-loop
 
-Run the develop loop over the current branch: verify, review the diff, fix, and repeat until a lap finds nothing. The scope is the diff only, not the whole codebase. If the user passes a range as an argument (for example `abc123..HEAD`), the scope is that range only, from the first lap. This skill does not push or open a pull request; those stay with the user.
+Run the develop loop over the current branch: verify, review the diff, fix, and repeat until a lap finds nothing or its fixes are all minor. The scope is the diff only, not the whole codebase. If the user passes a range as an argument (for example `abc123..HEAD`), the scope is that range only, from the first lap. This skill does not push or open a pull request; those stay with the user.
 
 ## Verification
 
@@ -21,12 +21,19 @@ Run `.claude/verify.sh` through the plugin, not directly: `bash "${CLAUDE_PLUGIN
 3. Review the diff.
    - If it changes code, use the `code-review` skill at medium effort. If that skill is not available, read the diff yourself for bugs: wrong results, missing error paths, and callers the change breaks.
    - If it changes only documentation (`.md` and similar), use `/code-guard:doc-code-consistency` on the diff instead.
-4. Fix the findings. Do not commit; leave that to the user. After each fix, go back to step 1. Repeat until a lap finds nothing. A finding you decide not to fix gets a one-line reason. If three laps in a row still turn up findings (a `verify.sh` failure counts), stop and report what remains instead of going on.
+4. Fix the findings. Do not commit; leave that to the user. A finding you decide not to fix gets a one-line reason. If the lap found nothing to fix, go on to step 5. Otherwise, by the lap's fixes taken together:
+   - Minor: verify only, do not review the fixes again, and go on to step 5. If the verification fails, fix that and verify again; that fix counts as part of the lap, so decide again whether the lap is still minor.
+   - Not minor: go back to step 1.
+   The fixes are minor only when all of these hold; if in doubt, they are not:
+   - They are about 10 changed lines or fewer in total.
+   - They do not change what the code does at run time (comments, wording, names, formatting, removing unused code), or each stays in one place and does not affect its callers.
+   - They touch none of the risky areas: decision logic (guards, parsers, regular expressions), deleting or overwriting data, authentication or secrets, writes to an external service.
+   If three laps in a row still turn up findings (a `verify.sh` failure counts), stop and report what remains instead of going on.
 5. If the diff changed code that the documentation describes, run `/code-guard:doc-code-consistency` on the diff once at the end and fix what it finds. When a range was passed, that skill reads the working tree, not the end of the range: say so in the report, and report a mismatch caused by a change outside the range separately, without fixing it.
 6. Decide whether an independent review is worth running. It costs a subagent, so it is not the default.
-   - Skip it without asking when the diff changes only documentation, or is small (a few dozen lines) and touches none of these: decision logic (guards, parsers, regular expressions), deleting or overwriting data, authentication or secrets, writes to an external service. Say in the report, in one line, that it was skipped and why.
+   - Skip it without asking when the diff changes only documentation, or is small (a few dozen lines) and touches none of the risky areas listed in step 4. Say in the report, in one line, that it was skipped and why.
    - Otherwise ask once (AskUserQuestion) whether to run it. Put "Run it (Recommended)" first, with a one-line reason (size, risky areas). If in doubt, ask.
-   - If the answer is yes, start a subagent that sees only the diff, not how it was built. Use a read-only agent type if one exists (for example `Explore`); otherwise tell it not to edit files. Have it look for the inputs, states and orderings that break the change, and report each with file:line evidence; if `.claude/review/checklist.md` exists, have it check against that too. Fix what it finds, then run steps 1 and 3 on those fixes only. If subagents are not available, skip this step and say so in the report.
-7. Report in a few lines. The first line is the verification status, in one of these forms: "Verification: done" (`.claude/verify.sh` passed), "Verification: not done (no .claude/verify.sh; create it with /code-guard:setup-verify)", or "Verification: not done (verify.sh is not approved; the user approves it with the command above)". Then, when a range was passed, a line naming it. Then "Result: no findings", or "Result: findings kept" with each finding and its reason, how many laps it took, and whether an independent review ran (or why it was skipped).
+   - If the answer is yes, start a subagent that sees only the diff, not how it was built. Use a read-only agent type if one exists (for example `Explore`); otherwise tell it not to edit files. Have it look for the inputs, states and orderings that break the change, and report each with file:line evidence; if `.claude/review/checklist.md` exists, have it check against that too. Fix what it finds, then treat those fixes as in step 4: verify only if they are minor, otherwise run steps 1 and 3 on those fixes only. If subagents are not available, skip this step and say so in the report.
+7. Report in a few lines. The first line is the verification status, in one of these forms: "Verification: done" (`.claude/verify.sh` passed), "Verification: not done (no .claude/verify.sh; create it with /code-guard:setup-verify)", or "Verification: not done (verify.sh is not approved; the user approves it with the command above)". Then, when a range was passed, a line naming it. Then "Result: no findings" (the last lap found nothing), "Result: findings fixed" (the last lap ended with minor fixes), or "Result: findings kept" with each finding and its reason. Then how many laps it took, whether the review of the last fixes was skipped as minor (one line, with the reason), and whether an independent review ran (or why it was skipped).
 
 Keep each lap quiet: read the diff, not the repository, and do not repeat the findings of an earlier lap.

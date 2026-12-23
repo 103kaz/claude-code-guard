@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Changed: `/code-guard:review-loop` no longer reviews its own fixes again when all fixes of a lap are minor; it only runs the verification and ends the loop. Minor means about 10 changed lines or fewer in total, no change in behavior or a change that stays in one place without affecting callers, and none of the risky areas (decision logic, deleting or overwriting data, authentication or secrets, writes to an external service). The same rule applies to the fixes after an independent review. The report says when the second review was skipped and why.
+
 ## 0.8.5 (2026-12-23)
 
 - Changed: `/code-guard:review-loop` reviews only a range passed as an argument (for example `abc123..HEAD`), from the first lap. Without one it still starts from the whole branch. With a range, uncommitted changes and untracked files are left out (the report says so), a range that does not resolve or has no diff stops the loop (before verification runs) without falling back to the whole branch, the documentation check of step 5 reports mismatches caused by changes outside the range separately, and the report names the range. The pre-push hook is unchanged.

@@ -129,7 +129,7 @@ claude plugin install code-guard@claude-code-guard
 
 | 使うもの | 内容 |
 |---|---|
-| `/code-guard:review-loop` | ブランチの差分をレビューして直し、指摘が出なくなるまで繰り返す。各周で、承認済みの `verify.sh` を走らせる |
+| `/code-guard:review-loop` | ブランチの差分をレビューして直し、指摘が出なくなるまで繰り返す。その周の修正がすべて軽度なら、再レビューせず検証だけで終える。各周で、承認済みの `verify.sh` を走らせる |
 | `/code-guard:doc-code-consistency` | 文書と実装を照合する |
 | `git push` のフック | 各コミットの最初の push を止める。止めた後にレビューのループが走れば、再試行を通す |
 
