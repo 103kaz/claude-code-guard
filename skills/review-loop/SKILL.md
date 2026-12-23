@@ -5,7 +5,7 @@ description: Review and fix the current branch's diff before a push or pull requ
 
 # review-loop
 
-Run the develop loop over the current branch: verify, review the diff, fix, and repeat until a lap finds nothing. The scope is the diff only, not the whole codebase. This skill does not push or open a pull request; those stay with the user.
+Run the develop loop over the current branch: verify, review the diff, fix, and repeat until a lap finds nothing. The scope is the diff only, not the whole codebase. If the user passes a range as an argument (for example `abc123..HEAD`), the scope is that range only, from the first lap. This skill does not push or open a pull request; those stay with the user.
 
 ## Verification
 
@@ -14,7 +14,10 @@ Run `.claude/verify.sh` through the plugin, not directly: `bash "${CLAUDE_PLUGIN
 ## Steps
 
 1. Verify (see above). If it fails, fix that first.
-2. Decide the diff. First lap: the branch against its base (`git diff origin/HEAD...HEAD`, plus `git diff HEAD` for uncommitted changes, plus the untracked files from `git status --short`, which you read directly). If `origin/HEAD` is not set, try `origin/main` or `origin/master`; if neither exists, ask the user for the base. If the diff is empty (for example you are on the base branch itself), report that there is nothing to review and stop. If uncommitted changes look unrelated to the branch's work, do not fix them; mention them in the report. Later laps: only what you changed in the previous lap.
+2. Decide the diff. Later laps: only what you changed in the previous lap. First lap, by whether a range was passed as an argument:
+   - No range: the branch against its base (`git diff origin/HEAD...HEAD`, plus `git diff HEAD` for uncommitted changes, plus the untracked files from `git status --short`, which you read directly). If `origin/HEAD` is not set, try `origin/main` or `origin/master`; if neither exists, ask the user for the base. If the diff is empty (for example you are on the base branch itself), report that there is nothing to review and stop. If uncommitted changes look unrelated to the branch's work, do not fix them; mention them in the report.
+   - A range (for example `abc123..HEAD`): review only `git diff <range>`, even if the whole branch is larger. Do not add uncommitted changes or untracked files to the diff; if there are any, say in the report that they are outside the range. First check that both ends resolve (`git rev-parse --verify <end>^{commit}` for each end); if one does not (a commit that does not exist, a malformed range), report which one and stop, without falling back to the whole branch. If the range has no diff, report that there is nothing to review in it and stop.
+   Below, "the diff" means the diff decided here: the range when one was passed, otherwise the branch.
 3. Review the diff.
    - If it changes code, use the `code-review` skill at medium effort. If that skill is not available, read the diff yourself for bugs: wrong results, missing error paths, and callers the change breaks.
    - If it changes only documentation (`.md` and similar), use `/code-guard:doc-code-consistency` on the diff instead.
@@ -24,6 +27,6 @@ Run `.claude/verify.sh` through the plugin, not directly: `bash "${CLAUDE_PLUGIN
    - Skip it without asking when the diff changes only documentation, or is small (a few dozen lines) and touches none of these: decision logic (guards, parsers, regular expressions), deleting or overwriting data, authentication or secrets, writes to an external service. Say in the report, in one line, that it was skipped and why.
    - Otherwise ask once (AskUserQuestion) whether to run it. Put "Run it (Recommended)" first, with a one-line reason (size, risky areas). If in doubt, ask.
    - If the answer is yes, start a subagent that sees only the diff, not how it was built. Use a read-only agent type if one exists (for example `Explore`); otherwise tell it not to edit files. Have it look for the inputs, states and orderings that break the change, and report each with file:line evidence; if `.claude/review/checklist.md` exists, have it check against that too. Fix what it finds, then run steps 1 and 3 on those fixes only. If subagents are not available, skip this step and say so in the report.
-7. Report in a few lines. The first line is the verification status, in one of these forms: "Verification: done" (`.claude/verify.sh` passed), "Verification: not done (no .claude/verify.sh; create it with /code-guard:setup-verify)", or "Verification: not done (verify.sh is not approved; the user approves it with the command above)". Then "Result: no findings", or "Result: findings kept" with each finding and its reason, how many laps it took, and whether an independent review ran (or why it was skipped).
+7. Report in a few lines. The first line is the verification status, in one of these forms: "Verification: done" (`.claude/verify.sh` passed), "Verification: not done (no .claude/verify.sh; create it with /code-guard:setup-verify)", or "Verification: not done (verify.sh is not approved; the user approves it with the command above)". Then, when a range was passed, a line naming it. Then "Result: no findings", or "Result: findings kept" with each finding and its reason, how many laps it took, and whether an independent review ran (or why it was skipped).
 
 Keep each lap quiet: read the diff, not the repository, and do not repeat the findings of an earlier lap.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.5 (unreleased)
+
+- Changed: `/code-guard:review-loop` reviews only a range passed as an argument (for example `abc123..HEAD`), from the first lap. Without one it still starts from the whole branch. With a range, uncommitted changes and untracked files are left out (the report says so), a range that does not resolve or has no diff stops the loop without falling back to the whole branch, and the report names the range. The pre-push hook is unchanged.
+
 ## 0.8.4 (2026-12-11)
 
 - Docs: the README is reorganized (when each hook acts, first steps, tables), says what the packs do not cover and how to add permission rules for it. The details of the pre-push hook moved to `docs/spec.md`.
