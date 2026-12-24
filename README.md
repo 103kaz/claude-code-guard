@@ -129,11 +129,11 @@ A `verify.sh` from a cloned repository is someone else's code, so it runs only w
 
 | What | Meaning |
 |---|---|
-| `/code-guard:review-loop` | reviews the branch diff, fixes what it finds and repeats until a lap finds nothing. Each lap runs the approved `verify.sh` |
+| `/code-guard:review-loop` | reviews the branch diff, fixes what it finds and repeats until a lap finds nothing. If a lap's fixes are all minor, it verifies them without reviewing them again. Each lap runs the approved `verify.sh` |
 | `/code-guard:doc-code-consistency` | checks documentation against the code |
 | the `git push` hook | blocks the first push of each commit. After the review loop has run, the retry goes through |
 
-- If Claude has already called the review loop at the same commit, a plain push is not blocked.
+- If Claude has already called the review loop at the same commit, a plain push is not blocked. Nor is a single commit whose content is exactly that of the working tree when the loop ended, its fixes included.
 - Set the option `pre_push_review` to `false` to turn the reminder off. The skills are not affected.
 - The exceptions to what goes through are in [docs/spec.md](docs/spec.md#push-の前のレビューの促し) (Japanese).
 
