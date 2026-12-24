@@ -614,6 +614,22 @@ cgit commit -q -a --amend -m c8
 check 2 "$content" 'git push origin c8'
 
 # Untracked files: left out, committed (from a call in a subdirectory), committed in part.
+# A replace ref shows other content (or another parent) than the commit that a push sends.
+fresh c21
+loop
+tree=$(cgit stash create)^{tree}
+echo unreviewed >>"$content/a"
+cgit commit -q -am c21
+cgit replace HEAD "$(cgit commit-tree -p main -m shown "$tree")"
+check 2 "$content" 'git push origin c21'
+fresh c22
+loop
+tree=$(cgit stash create)^{tree}
+side=$(cgit commit-tree -p main -m side 'main^{tree}')
+cgit update-ref refs/heads/c22 "$(cgit commit-tree -p "$side" -m c22 "$tree")"
+cgit replace c22 "$(cgit commit-tree -p main -m shown "$tree")"
+check 2 "$content" 'git push origin c22'
+
 fresh c9
 echo n >"$content/new"
 loop
@@ -707,6 +723,7 @@ fresh c16
 echo unignored >"$content/new"
 mkdir "$work/tmp"
 cgit config core.splitIndex true
+cgit update-index --split-index
 # What the repository can have git run: a hook file, a hook in the config (git 2.54 or later) and an fsmonitor.
 for kind in file config fsmonitor; do
   printf '#!/bin/sh\n: >"%s"\n' "$work/ran-$kind" >"$work/run-$kind"
@@ -729,6 +746,7 @@ rm "$content/.git/hooks/post-index-change"
 cgit config --remove-section hook.idx
 cgit config --unset core.fsmonitor
 cgit config --unset core.splitIndex
+cgit update-index --no-split-index
 if [ "$before" = "$after" ] && [ -z "$(ls -A "$work/tmp")" ]; then
   echo "ok   recording writes nothing to the repository"
 else

@@ -65,13 +65,14 @@ record_content() {
 
 # content_reviewed <top of the repository> <HEAD>: whether that commit is one commit (not a merge) on top of
 # one at which the loop was called, and holds just the content that was recorded there. With more commits, what
-# only an earlier one holds would go unseen.
+# only an earlier one holds would go unseen. The commit is read as it is stored, which is what a push sends:
+# a replace ref or a graft makes other commands show another tree or parent.
 content_reviewed() {
-  local parents file tree
-  parents=$(git -C "$1" rev-list --parents -n 1 "$2" 2>/dev/null) || return 1
-  parents=${parents#* }
-  case $parents in "$2" | *' '*) return 1 ;; esac
-  file=$(reviewed_content_file "$1" "$parents") && [ -r "$file" ] || return 1
-  tree=$(git -C "$1" rev-parse --verify -q "$2^{tree}") || return 1
+  local commit parents file tree
+  commit=$(git -C "$1" --no-replace-objects cat-file commit "$2" 2>/dev/null) || return 1
+  tree=$(printf '%s\n' "$commit" | sed -n -e '/^$/q' -e 's/^tree //p')
+  parents=$(printf '%s\n' "$commit" | sed -n -e '/^$/q' -e 's/^parent //p')
+  case $parents in '' | *[!0-9a-f]*) return 1 ;; esac # none, or several lines
+  file=$(reviewed_content_file "$1" "$parents") && [ -n "$tree" ] && [ -r "$file" ] || return 1
   grep -Fqx -- "$tree" "$file"
 }
