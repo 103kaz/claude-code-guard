@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.6 (2026-12-24)
 
 - Changed: step 6 of `/code-guard:review-loop` is the only place that decides on an independent (adversarial) review. It asks only when the diff touches a risky area (decision logic, deleting or overwriting data, authentication or secrets, writes to an external service); before, it also asked for a large diff without one. Within a conversation it does not ask again for a diff that such a review already covered, unless new changes touch a risky area; another session may ask again. What you said about running it, in the conversation or in your instructions, comes first. When your instructions name a skill for this review, the subagent follows that skill.
 
