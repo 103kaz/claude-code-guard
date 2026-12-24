@@ -133,7 +133,7 @@ claude plugin install code-guard@claude-code-guard
 | `/code-guard:doc-code-consistency` | 文書と実装を照合する |
 | `git push` のフック | 各コミットの最初の push を止める。止めた後にレビューのループが走れば、再試行を通す |
 
-- 同じコミットで Claude がレビューのループを呼び済みなら、単純な push は止めません。
+- 同じコミットで Claude がレビューのループを呼び済みなら、単純な push は止めません。ループが終わった時の作業ツリーの中身 (ループの直しを含む) を、そのまま 1 コミットにしたときも同じです。
 - 促しは、設定の `pre_push_review` を `false` にすると切れます。スキルには影響しません。
 - 通す条件の例外は [docs/spec.md](docs/spec.md#push-の前のレビューの促し) にあります。
 

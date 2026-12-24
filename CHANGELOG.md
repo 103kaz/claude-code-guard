@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changed: the pre-push hook no longer blocks a commit of what the review loop already reviewed. The content of the working tree is recorded when the loop ends (`/code-guard:review-loop` now runs `record-review.sh done` last), and a commit goes through when its content is the same. It has to be a single commit, not a merge, on top of the one at which the loop was called, and the push has to be a plain one, as before. Several commits, a change after the loop, a loop that stopped early and untracked files committed only in part are still blocked. The hook sees that the loop was called and said to be finished, not how well it reviewed.
+
 - Changed: `/code-guard:review-loop` no longer reviews its own fixes again when all fixes of a lap are minor; it only runs the verification and ends the loop. Minor means about 10 changed lines or fewer in total, no change in behavior or a change that stays in one place without affecting callers, and none of the risky areas (decision logic, deleting or overwriting data, authentication or secrets, writes to an external service). The same rule applies to the fixes after an independent review. The report says when the second review was skipped and why.
 
 ## 0.8.5 (2026-12-23)
